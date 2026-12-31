@@ -146,7 +146,15 @@ test("a scan and a PDF are read in the browser, and nothing goes to another addr
   await page.getByRole("button", { name: "Plot this deed" }).click();
   await expect(page.getByRole("tab", { name: "Deeds" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Open the scan" })).toBeVisible();
-  await page.goto("/app/files"); await expect(page.getByText("deed.png")).toBeVisible(); await checkPage(page);
+  await page.goto("/app/files"); await expect(page.getByText("deed.png")).toBeVisible(); await expect(page.getByText("Kept with a job")).toBeVisible(); await checkPage(page);
+  // The scan is taken off its deed. An owner can then remove it for good, which Undo can't reverse.
+  await page.evaluate(async () => {
+    const { jobs: [{ id }] } = await (await fetch("/api/jobs")).json(), { job } = await (await fetch(`/api/jobs/${id}`)).json();
+    await fetch(`/api/jobs/${id}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ version: job.version, doc: { ...job.doc, ours: { ...job.doc.ours, file: null } } }) });
+  });
+  await page.reload(); await page.getByRole("button", { name: "Remove for good" }).click();
+  await expect(page.getByText("Undo won't bring it back.")).toBeVisible(); await checkPage(page);
+  await page.getByRole("button", { name: "Yes, remove for good" }).click(); await expect(page.getByText("No scans yet.")).toBeVisible();
   // A PDF that holds its own words: our own plot of the deed's neighbor.
   const { PDFDocument, StandardFonts } = await import("pdf-lib"), pdf = await PDFDocument.create(), font = await pdf.embedFont(StandardFonts.Courier), sheet = pdf.addPage([612, 792]);
   sheet.drawText(creek.replace(/(.{1,80})(\s|$)/g, "$1\n"), { x: 40, y: 740, size: 10, font, lineHeight: 14 });

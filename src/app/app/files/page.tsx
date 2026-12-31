@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import { product } from "@config";
 import { Do, UploadForm } from "@/client/account-forms";
-import { fileInUse, listFiles } from "@/server/files";
+import { askOwner } from "@/product/finished";
+import { scanIn } from "@/product/scans";
+import { listFiles } from "@/server/files";
 import { pageWorkspace } from "@/server/page";
 
 export const metadata: Metadata = { title: "Scans" };
@@ -15,7 +17,15 @@ export default async function Page() {
       <p style={{ margin: ".5rem 0 1.5rem" }}>Every scan your workspace holds. Scans you keep with a deed are here too.</p>
       <div className="panel" style={{ maxWidth: "30rem" }}><UploadForm accept={product.uploads.types.join(",")} /></div>
       {files.length === 0 && <p style={{ marginTop: "1.5rem" }}>No scans yet. Add a PDF or a picture, up to {product.uploads.maxMb} MB.</p>}
-      <ul style={{ marginTop: "1.5rem", maxWidth: "46rem" }}>{files.map((f) => <li key={f.id} className="paper-line"><a href={`/api/files/${f.id}`}>{f.name}</a> {fileInUse(ws.id, f.id) ? <span>Kept with a job</span> : <Do path={`/api/files/${f.id}`} method="DELETE" confirm={`Delete ${f.name}?`}>Delete</Do>}</li>)}</ul>
+      <ul style={{ marginTop: "1.5rem", maxWidth: "46rem" }}>{files.map((f) => {
+        const kept = scanIn(ws.id, f.id);
+        return (
+          <li key={f.id} className="paper-line"><a href={`/api/files/${f.id}`}>{f.name}</a> {kept === "job" ? <span>Kept with a job</span>
+            : kept === "loose" ? <Do path={`/api/files/${f.id}`} method="DELETE" confirm={`Delete ${f.name}?`}>Delete</Do>
+              : ws.role === "owner" ? <Do path={`/api/files/${f.id}/for-good`} method="DELETE" confirm={`Remove ${f.name} for good? It was taken off a job. Undo won't bring it back.`}>Remove for good</Do>
+                : <span>Taken off a job, kept for Undo. {askOwner(ws, "remove it for good")}</span>}</li>
+        );
+      })}</ul>
     </>
   );
 }
