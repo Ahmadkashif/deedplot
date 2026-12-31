@@ -3,7 +3,7 @@ import { Doc, deedsOf } from "@/product/doc";
 import { getJob, type JobRow, saveJob } from "@/product/jobs";
 import { api } from "@/server/api";
 import { Oops } from "@/server/errors";
-import { deleteFile } from "@/server/files";
+import { deleteFile, fileInUse } from "@/server/files";
 import { assertRoom } from "@/server/plans";
 
 export const GET = api(({ ws, params }) => ({ job: getJob(ws.data, params.id) }));
@@ -27,6 +27,7 @@ export const PATCH = api(async ({ ws, params, body }) => {
 export const DELETE = api(({ ws, params }) => {
   const j = getJob(ws.data, params.id);
   ws.data.remove("job", j.id);
-  for (const d of deedsOf(j.doc)) if (d.file && ws.data.find("file", d.file)) deleteFile(ws.id, d.file);
+  // A scan goes with its last job. Another job may still show it, or bring it back with Undo.
+  for (const d of deedsOf(j.doc)) if (d.file && ws.data.find("file", d.file) && !fileInUse(ws.id, d.file)) deleteFile(ws.id, d.file);
   ws.record("job.deleted", j.name);
 });
