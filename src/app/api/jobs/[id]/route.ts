@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { Doc, deedsOf } from "@/product/doc";
+import { assertCanDelete } from "@/product/finished";
 import { getJob, type JobRow, saveJob } from "@/product/jobs";
 import { api } from "@/server/api";
 import { Oops } from "@/server/errors";
@@ -26,6 +27,7 @@ export const PATCH = api(async ({ ws, params, body }) => {
 
 export const DELETE = api(({ ws, params }) => {
   const j = getJob(ws.data, params.id);
+  assertCanDelete(ws, j, `${j.name} was closed.`);
   ws.data.remove("job", j.id);
   // A scan goes with its last job. Another job may still show it, or bring it back with Undo.
   for (const d of deedsOf(j.doc)) if (d.file && ws.data.find("file", d.file) && !fileInUse(ws.id, d.file)) deleteFile(ws.id, d.file);
