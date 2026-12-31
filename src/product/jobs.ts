@@ -4,14 +4,15 @@ import { Oops } from "../server/errors.ts";
 import type { Scoped } from "../server/scoped.ts";
 import type { Workspace } from "../server/workspace.ts";
 import { describe } from "./describe.ts";
-import { type Doc, readDoc, tidy } from "./doc.ts";
+import { deedsOf, type Doc, readDoc, tidy } from "./doc.ts";
+import { assertCanDelete } from "./finished.ts";
 
-export type JobRow = { id: string; name: string; closed: number; version: number; doc: string; created_at: string; updated_at: string };
+export type JobRow = { id: string; name: string; closed: number; version: number; doc: string; finished_at: string | null; created_at: string; updated_at: string };
 export type Job = Omit<JobRow, "doc" | "closed"> & { doc: Doc; closed: boolean };
 type Before = { id: string; number: number; doc: string; what: string; user_name: string; created_at: string };
 export type Message = { id: string; text: string; read_at: string | null; created_at: string };
 
-export const open = (r: JobRow): Job => ({ id: r.id, name: r.name, version: r.version, created_at: r.created_at, updated_at: r.updated_at, closed: !!r.closed, doc: readDoc(JSON.parse(r.doc)) });
+export const open = (r: JobRow): Job => ({ id: r.id, name: r.name, version: r.version, created_at: r.created_at, updated_at: r.updated_at, finished_at: r.finished_at, closed: !!r.closed, doc: readDoc(JSON.parse(r.doc)) });
 const columns = (doc: Doc) => ({ name: doc.name, doc: JSON.stringify(doc) });
 const NAME = "That job", STALE = "Someone else changed this job while you had it open. Reload to see their change, then make yours again.";
 
@@ -27,7 +28,8 @@ export function saveJob(ws: Workspace, id: string, version: number, given: Doc):
     const what = describe(old.doc, doc);
     if (!what.length) return old;
     ws.data.insert("job_before", { job_id: id, number: old.version, doc: JSON.stringify(old.doc), what: what.join(". "), user_name: ws.userName });
-    db().prepare("delete from job_before where workspace_id = ? and job_id = ? and number <= ?").run(ws.id, id, old.version - 200);
+    // The history of a job that was closed is kept whole, because it still holds the scans that were taken off.
+    if (!old.finished_at) db().prepare("delete from job_before where workspace_id = ? and job_id = ? and number <= ?").run(ws.id, id, old.version - 200);
     const now = open(ws.data.update<JobRow>("job", id, { ...columns(doc), version: old.version + 1 }, NAME));
     ws.record("job.changed", now.name, undefined, what.join(". "));
     return now;
@@ -43,8 +45,10 @@ export function undo(ws: Workspace, id: string, version: number): Job {
     if (now.version !== version) throw new Oops(409, STALE, "stale");
     const last = db().prepare("select * from job_before where workspace_id = ? and job_id = ? order by number desc limit 1").get(ws.id, id) as Before | undefined;
     if (!last) throw new Oops(400, "There is nothing to undo.");
+    const doc = readDoc(JSON.parse(last.doc)), scans = deedsOf(doc).map((d) => d.file);
+    if (deedsOf(now.doc).some((d) => d.file && !scans.includes(d.file))) assertCanDelete(ws, now, `${now.name} was closed, and Undo would take a scan off it.`, "undo that change");
     ws.data.remove("job_before", last.id);
-    const back = open(ws.data.update<JobRow>("job", id, { ...columns(readDoc(JSON.parse(last.doc))), version: now.version + 1 }, NAME));
+    const back = open(ws.data.update<JobRow>("job", id, { ...columns(doc), version: now.version + 1 }, NAME));
     ws.record("job.undone", back.name, last.what);
     return back;
   }).immediate();
