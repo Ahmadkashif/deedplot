@@ -198,18 +198,25 @@ test("invite a colleague, reset a password, export and delete", async ({ page, b
   test.setTimeout(90_000);
   const email = await signUp(page, "Owner", "Corner Home"); await start(page, "Tract 9", ferry);
   const guest = newEmail("guest");
-  await page.goto("/app/settings"); await page.getByLabel("Email of the person to invite").fill(guest); await page.getByRole("button", { name: "Invite", exact: true }).click(); await expect(page.getByText(guest)).toBeVisible();
+  await page.goto("/app/settings");
+  // The zone came from the browser when the workspace was made.
+  const zone = page.getByRole("combobox", { name: "Time zone" }); await expect(zone).toHaveValue(await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone));
+  await zone.selectOption("America/Los_Angeles"); await page.getByRole("button", { name: "Save time zone" }).click(); await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+  await page.reload(); await expect(zone).toHaveValue("America/Los_Angeles"); await checkPage(page);
+  await page.getByLabel("Email of the person to invite").fill(guest); await page.getByRole("button", { name: "Invite", exact: true }).click(); await expect(page.getByText(guest)).toBeVisible();
   const other = await browser.newContext(), theirs = await other.newPage();
   await theirs.goto(linkIn(lastMail(guest))); await expect(theirs.getByRole("heading", { name: "Join Corner Home" })).toBeVisible(); await checkPage(theirs);
   await theirs.getByLabel("Your name").fill("Guest"); await theirs.getByLabel("Password").fill(password); await theirs.getByRole("button", { name: "Create account and join" }).click();
   await expect(theirs.getByRole("link", { name: "Tract 9" })).toBeVisible();
-  await theirs.goto("/app/settings"); await expect(theirs.getByRole("button", { name: "Delete workspace" })).toHaveCount(0); await other.close();
+  await theirs.goto("/app/settings"); await expect(theirs.getByRole("button", { name: "Delete workspace" })).toHaveCount(0);
+  await expect(theirs.getByText("Pacific. An owner can change it.")).toBeVisible(); await expect(theirs.getByRole("combobox", { name: "Time zone" })).toHaveCount(0);
+  await other.close();
 
   await openMenu(page); await page.getByRole("button", { name: "Sign out" }).click(); await page.waitForURL("**/");
   await page.goto("/forgot"); await page.getByLabel("Email").fill(email); await page.getByRole("button", { name: "Send me a link" }).click(); await expect(page.getByText("a link is on its way")).toBeVisible();
   await page.goto(linkIn(lastMail(email))); await page.getByLabel("New password").fill("a brand new password"); await page.getByRole("button", { name: "Save new password" }).click(); await page.waitForURL("**/sign-in?reset=1");
   await signIn(page, email, "a brand new password"); await expect(page.getByRole("link", { name: "Tract 9" })).toBeVisible();
-  await page.goto("/app/history"); await expect(page.getByText("Owner added Tract 9")).toBeVisible();
+  await page.goto("/app/history"); await expect(page.getByText("Owner added Tract 9")).toBeVisible(); await expect(page.getByText("Owner changed the time zone to America/Los_Angeles")).toBeVisible();
   await page.goto("/app/settings"); const zip = page.waitForEvent("download"); await page.getByRole("link", { name: "Download everything" }).click(); expect((await zip).suggestedFilename()).toMatch(/\.zip$/);
   await page.getByRole("button", { name: "Delete workspace" }).click(); await page.getByRole("button", { name: "Yes, delete workspace" }).click(); await page.waitForURL("**/welcome");
 });
@@ -219,6 +226,20 @@ test("the sample needs no account, and every screen of it is accessible", async 
   await expect(page.getByText("These deeds are made up")).toBeVisible(); await checkPage(page);
   const jobs = await page.locator(".jobs h2 a").allInnerTexts(); expect(jobs).toHaveLength(3);
   for (const name of jobs) { await page.goto("/app"); await page.getByRole("link", { name, exact: true }).click(); for (const t of ["Conflicts", "Deeds", "Report", "Changes"]) { await tab(page, t); await checkPage(page); } }
+});
+
+test("what people write down gets the day of the workspace, not of the browser", async ({ browser }) => {
+  // These two places never have the same day.
+  const page = await (await browser.newContext({ timezoneId: "Pacific/Pago_Pago" })).newPage(); await sample(page);
+  expect(await page.evaluate(() => fetch("/api/workspace/zone", { method: "PUT", headers: { "content-type": "application/json" }, body: '{"zone":"Pacific/Kiritimati"}' }).then((r) => r.status))).toBe(200);
+  const day = new Date().toLocaleDateString("en-US", { dateStyle: "long", timeZone: "Pacific/Kiritimati" }), short = new Date().toLocaleDateString("en-US", { dateStyle: "medium", timeZone: "Pacific/Kiritimati" });
+  await page.goto("/app"); await page.getByRole("link", { name: /Hill Tract/ }).first().click();
+  await page.getByRole("button", { name: /^(Write down|Change) the decision$/ }).first().click();
+  await page.getByRole("combobox", { name: "Decision" }).selectOption({ index: 1 }); await page.getByRole("textbox", { name: "Why" }).fill("The oak was found."); await page.getByLabel("Your name").last().fill("June"); await page.getByRole("button", { name: "Save the decision" }).click();
+  await expect(page.getByText(`June, ${day}`)).toBeVisible();
+  await tab(page, "Deeds"); await page.locator(".call-line").first().click(); await page.getByLabel("Bearing and distance").fill("N 20 30 E 262 feet"); await page.getByLabel("Your name").fill("June"); await page.getByRole("button", { name: "Save this call" }).click();
+  await expect(page.getByText(`Changed by June on ${day}.`)).toBeVisible(); await saved(page);
+  await tab(page, "Changes"); await expect(page.locator(".changes small").first()).toContainText(short);
 });
 
 test("a job can be worked by keyboard alone", async ({ page }) => {
