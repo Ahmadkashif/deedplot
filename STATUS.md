@@ -24,7 +24,7 @@ DeedPlot, first version. Checked December 31, 2026. Port 5240.
 
 On December 31, 2026, from a clean copy after `npm ci`:
 
-- 255 unit and API tests pass. 20 browser runs pass (10 journeys, laptop and 360 px phone). Both counts are from January 1, 2027.
+- 263 unit and API tests pass. 22 browser runs pass (11 journeys, laptop and 360 px phone). Both counts are from January 1, 2027.
 - Lighthouse on a phone profile: home page performance 100, 99 and 99; How it works 99; How we tested it 94; Pricing 97. Accessibility, best practices and search 100 on all.
 - Home page: 276 KB before pictures, 322 KB with them.
 - `docker compose up --build` starts, answers its health check, opens the sample and prints a report.

@@ -11,6 +11,8 @@ export type JobRow = { id: string; name: string; closed: number; version: number
 export type Job = Omit<JobRow, "doc" | "closed"> & { doc: Doc; closed: boolean };
 type Before = { id: string; number: number; doc: string; what: string; user_name: string; created_at: string };
 export type Message = { id: string; text: string; read_at: string | null; created_at: string };
+/** With `on`, the day it came, where the workspace is. */
+export type DatedMessage = Message & { on: string };
 
 export const open = (r: JobRow): Job => ({ id: r.id, name: r.name, version: r.version, created_at: r.created_at, updated_at: r.updated_at, finished_at: r.finished_at, closed: !!r.closed, doc: readDoc(JSON.parse(r.doc)) });
 const columns = (doc: Doc) => ({ name: doc.name, doc: JSON.stringify(doc) });

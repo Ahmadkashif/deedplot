@@ -4,18 +4,18 @@ import { acres, curveNote, withSlip } from "@/engine";
 import { type Deed, type Doc, type DocCall, deedsOf, type Neighbor, readOne, toDeed } from "@/product/doc";
 import { closersOf, draw, ft, land, numberOf, ratio, sayCall } from "@/product/look";
 import { count, long } from "@/product/words";
-import { newId, today } from "../bits";
+import { newId } from "../bits";
 import { Pick, Text } from "../fields";
 import type { Hot } from "../plat";
 import { blank, DeedInput, keep, only } from "./deed-input";
 import type { Change } from "./save";
 
-export type Part = { d: Doc; change: Change; me: string; hot: Hot; pick: (h: Hot) => void };
+export type Part = { d: Doc; change: Change; me: string; /** The day in the workspace. It is saved with what people decide. */ today: string; hot: Hot; pick: (h: Hot) => void };
 /** Changes one deed and leaves every other object as it was, so only what changed is drawn again. */
 export const withDeed = (d: Doc, id: string, f: (x: Deed) => Deed): Doc => (d.ours.id === id ? { ...d, ours: f(d.ours) } : { ...d, neighbors: d.neighbors.map((n) => (n.id === id ? { ...n, ...f(n) } : n)) });
-export function edited(c: DocCall, now: Partial<DocCall>, by: string, why: string): DocCall { return { ...c, ...now, edits: [...c.edits.slice(-39), { was: sayCall(c), by, why, on: today() }] }; }
+export function edited(c: DocCall, now: Partial<DocCall>, by: string, why: string, on: string): DocCall { return { ...c, ...now, edits: [...c.edits.slice(-39), { was: sayCall(c), by, why, on }] }; }
 
-export function Deeds({ d, change, me, hot, pick, at, setAt }: Part & { at: number; setAt: (n: number) => void }) {
+export function Deeds({ d, change, me, today, hot, pick, at, setAt }: Part & { at: number; setAt: (n: number) => void }) {
   const all = deedsOf(d), i = Math.min(at, all.length - 1), x = all[i], [again, setAgain] = useState(false), [asking, setAsking] = useState(false), drawn = useMemo(() => draw(x), [x]), close = useMemo(() => closersOf(x), [x]), { plot, holes } = drawn;
   const set = (f: (x: Deed) => Deed) => change((q) => withDeed(q, x.id, f)), open = hot?.tract === i ? hot.call : null;
   const add = (after: number) => { const id = `n${newId()}`; set((q) => ({ ...q, calls: [...q.calls.slice(0, after), { id, kind: "line", bearing: null, distance: [], curve: null, to: "", along: "", words: "", tie: false, notes: [], by: "", edits: [] } as DocCall, ...q.calls.slice(after)] })); pick({ tract: i, call: id }); };
@@ -36,7 +36,7 @@ export function Deeds({ d, change, me, hot, pick, at, setAt }: Part & { at: numb
         <p className="small soft">Begins at {x.start || "a point we could not read"}.</p>
         <ol className="calls">{x.calls.map((c, k) => { const on = open === c.id, lacks = holes.find((h) => h.call === c.id), bad = curveNote(c); return (
           <li key={c.id} className={on ? "on" : ""}><button type="button" className="call-line" aria-expanded={on} onClick={() => pick(on ? null : { tract: i, call: c.id })}><b>{k + 1}</b><span>{sayCall(c)}{c.to && c.kind !== "close" && <small>to {c.to}</small>}</span><span className="marks">{lacks && <span className="mark both">Can&apos;t draw</span>}{(c.notes.length > 0 || bad) && !lacks && <span className="mark none">Look</span>}{c.tie && <span className="mark">Lead-in</span>}{c.edits.length > 0 && <span className="mark">Changed</span>}</span></button>
-            {on && <CallEditor key={c.id} c={c} me={me} bad={bad} set={(f) => set((q) => ({ ...q, calls: q.calls.map((y) => (y.id === c.id ? f(y) : y)) }))} add={() => add(k + 1)} remove={() => { set((q) => ({ ...q, calls: q.calls.filter((y) => y.id !== c.id) })); pick(null); }} />}</li>); })}</ol>
+            {on && <CallEditor key={c.id} c={c} me={me} today={today} bad={bad} set={(f) => set((q) => ({ ...q, calls: q.calls.map((y) => (y.id === c.id ? f(y) : y)) }))} add={() => add(k + 1)} remove={() => { set((q) => ({ ...q, calls: q.calls.filter((y) => y.id !== c.id) })); pick(null); }} />}</li>); })}</ol>
         <button type="button" className="quiet" onClick={() => add(x.calls.length)}>Add a call at the end</button>
       </section>
       <section aria-labelledby="about"><h2 id="about">About this deed</h2><div className="grid"><Text label="Name of the tract" value={x.name} max={80} read={(s) => s || null} wrong="Give the tract a name." onChange={(name) => set((q) => ({ ...q, name }))} /><Text label="Where it is recorded" value={x.source} max={160} onChange={(source) => set((q) => ({ ...q, source }))} /><Text label="Begins at" value={x.start} max={600} onChange={(start) => set((q) => ({ ...q, start }))} /><Text label="Acres the deed states" value={x.acres === null ? "" : String(Math.round(x.acres * 1e4) / 1e4)} max={12} wrong="Use a number, such as 8.96." read={(s) => (s === "" ? "" : /^\d+(\.\d+)?$/.test(s.replace(/,/g, "")) ? String(Number(s.replace(/,/g, ""))) : null)} onChange={(v) => set((q) => ({ ...q, acres: v === "" ? null : Number(v), acresSaid: "" }))} /></div>
@@ -53,9 +53,9 @@ function Again({ x, set, done }: { x: Deed; set: (f: (q: Deed) => Deed) => void;
   const go = async () => { setBusy(true); setError(""); try { const file = (await keep(v.scan)) ?? x.file, text = only(v.text, tract); if (!text) throw new Error("Add the words of the deed first."); set((q) => ({ ...q, ...toDeed(q.id, q.name, text, { source: q.source, file }) })); done(); } catch (e) { setError((e as Error).message); setBusy(false); } };
   return <div className="add"><DeedInput value={v} onChange={setV} tract={tract} onTract={setTract} named={false} />{x.calls.some((c) => c.edits.length) && <p>This reads every call again, so the changes made by hand go away. Undo brings them back.</p>}<p role="alert">{error}</p><button type="button" className="button" disabled={busy} onClick={() => void go()}>Read these words</button></div>;
 }
-function CallEditor({ c, me, bad, set, add, remove }: { c: DocCall; me: string; bad: string | null; set: (f: (c: DocCall) => DocCall) => void; add: () => void; remove: () => void }) {
+function CallEditor({ c, me, today, bad, set, add, remove }: { c: DocCall; me: string; today: string; bad: string | null; set: (f: (c: DocCall) => DocCall) => void; add: () => void; remove: () => void }) {
   const said = c.kind === "close" || c.bearing || c.distance.length || c.curve ? sayCall(c).replace(/bearing missing, |, distance missing/g, "") : "", [text, setText] = useState(said), [why, setWhy] = useState(""), [by, setBy] = useState(me), [error, setError] = useState("");
-  const save = () => { const now = readOne(text); if (!now) return setError('We can\'t read that as one call. Try "N 12° 30\' E 210 feet", or "curve to the left, radius 300 feet, arc 120 feet, chord N 20 E 119 feet".'); if (!by.trim()) return setError("Say who changed it."); setError(""); set((q) => edited(q, now, by.trim(), why.trim())); setWhy(""); };
+  const save = () => { const now = readOne(text); if (!now) return setError('We can\'t read that as one call. Try "N 12° 30\' E 210 feet", or "curve to the left, radius 300 feet, arc 120 feet, chord N 20 E 119 feet".'); if (!by.trim()) return setError("Say who changed it."); setError(""); set((q) => edited(q, now, by.trim(), why.trim(), today)); setWhy(""); };
   return (
     <div className="editor">
       {c.words && <p className="deed said">{c.words}</p>}{c.notes.map((n) => <p key={n} className="small">{n}</p>)}{bad && <p className="small">{bad}</p>}

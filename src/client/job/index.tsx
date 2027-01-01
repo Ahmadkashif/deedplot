@@ -2,12 +2,11 @@
 import { type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type Candidate, place, plot, type Pose, ringUp, withSlip } from "@/engine";
 import type { Deed, Doc, Neighbor } from "@/product/doc";
-import type { Job, Message } from "@/product/jobs";
+import type { DatedMessage, Job } from "@/product/jobs";
 import { draw, type Drawn, lineUp, type Pairing, poses, sayCall, stateOf } from "@/product/look";
 import { type Scene, sceneOf, type SceneSide } from "@/product/scene";
 import { count, limits, long } from "@/product/words";
 import { Do, ShareLink } from "../account-forms";
-import { today } from "../bits";
 import { Text } from "../fields";
 import { type Hot, Key, Plat } from "../plat";
 import { send } from "../send";
@@ -18,7 +17,7 @@ import { useJob } from "./save";
 const tabs = [["conflicts", "Conflicts"], ["deeds", "Deeds"], ["report", "Report"], ["changes", "Changes"]] as const;
 export type Tab = (typeof tabs)[number][0];
 type Item = { id: string; what: string; user_name: string; created_at: string };
-type Link = { url: string; expiresAt: string; openedAt: string | null } | null;
+type Link = { url: string; until: string; opened: string | null } | null;
 
 /** Lines every neighbor up, and works again only on the deeds that changed. */
 function useLayout(d: Doc) {
@@ -37,7 +36,7 @@ function ghostOf(d: Doc, n: Neighbor, p: Pairing, c: Candidate, pose: Pose | nul
   const mine: Pose = ours ? { turn: 0, dx: 0, dy: 0 } : pose, held = place(mine, was.corners[k].at), at = now.corners.find((q) => q.n === was.corners[k].n)?.at; if (!at) return null; const [x, y] = place({ ...mine, dx: 0, dy: 0 }, at);
   const next = { ...D, calls: calls as Deed["calls"] }; return sceneOf([{ deed: next, drawn: draw(next), pose: { turn: mine.turn, dx: held[0] - x, dy: held[1] - y } }], []);
 }
-export function JobScreen({ job, link, messages, start, me, ask }: { job: Job; link: Link; messages: Message[]; start: Tab; me: string; /** Whom to ask when this person can't delete the job */ ask: string | null }) {
+export function JobScreen({ job, link, messages, today, zone, start, me, ask }: { job: Job; link: Link; messages: DatedMessage[]; /** The day in the workspace */ today: string; /** Its time zone */ zone: string; start: Tab; me: string; /** Whom to ask when this person can't delete the job */ ask: string | null }) {
   const f = useJob(job), d = f.doc, [tab, setTab] = useState<Tab>(start), [hot, setHot] = useState<Hot>(null), [at, setAt] = useState(0), [deed, setDeed] = useState(0), [shown, show] = useState<Candidate | null>(null), [focus, zoom] = useState<Focus>(null), [read, setRead] = useState(false), [changes, setChanges] = useState<Item[] | "failed" | null>(null);
   const { pairs, tracts, scene } = useLayout(d), i = Math.min(at, d.neighbors.length - 1), n = d.neighbors[i], tie = scene.sides.some((s) => s.open);
   const ghost = useMemo(() => (shown && n && pairs[i] ? ghostOf(d, n, pairs[i], shown, tracts[i + 1].pose) : null), [shown, n, pairs, i, d, tracts]);
@@ -64,13 +63,13 @@ export function JobScreen({ job, link, messages, start, me, ask }: { job: Job; l
         <div className="side-panel">
           <div className="tabs" role="tablist" aria-label="This job" onKeyDown={keys}>{tabs.map(([t, name]) => <button key={t} id={`tab-${t}`} role="tab" type="button" aria-selected={tab === t} aria-controls="tab-panel" tabIndex={tab === t ? 0 : -1} onClick={() => go(t)}>{name}{t === "conflicts" && clashes > 0 && ` (${clashes})`}{t === "report" && fresh > 0 && ` (${fresh} new)`}</button>)}</div>
           <div id="tab-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} tabIndex={-1}>
-            {tab === "conflicts" && <Conflicts {...{ d, change: f.change, me, hot, pick: setHot, pairs, at, setAt, shown, show, zoom, toDeeds }} />}
-            {tab === "deeds" && <Deeds {...{ d, change: f.change, me, hot, pick: setHot, at: deed, setAt: setDeed }} />}
+            {tab === "conflicts" && <Conflicts {...{ d, change: f.change, me, today, hot, pick: setHot, pairs, at, setAt, shown, show, zoom, toDeeds }} />}
+            {tab === "deeds" && <Deeds {...{ d, change: f.change, me, today, hot, pick: setHot, at: deed, setAt: setDeed }} />}
             {/* Kept on the page while hidden, so a link just made is still there on the way back. */}
             <div hidden={tab !== "report"}><Report {...{ d, id: job.id, flush: f.flush, change: f.change, pairs }} />
               <section aria-labelledby="send"><h2 id="send">Send a link</h2><p>The page shows the drawing, the calls and your decisions, and has a box to write back. It leaves out your notes and the scans.</p><ShareLink kind="job" id={job.id} link={link} /><p className="small soft">Anyone with the link can open it until you switch it off.</p>
-                <h3>Messages</h3>{messages.length === 0 && <p>None yet.</p>}<ul className="changes">{messages.map((m) => <li key={m.id}><p className="said">{m.text}</p><small className="soft">{long(m.created_at.slice(0, 10))}</small></li>)}</ul>{fresh > 0 && <button type="button" className="quiet" onClick={async () => { await send(`/api/jobs/${job.id}/read`); setRead(true); }}>Mark as read</button>}</section></div>
-            {tab === "changes" && <><p>Every change to this job. &ldquo;Undo&rdquo; at the top takes back the newest one, then the one before it.</p>{changes === "failed" && <p role="alert">The list did not load. Open this tab again to try once more.</p>}<ul className="changes">{Array.isArray(changes) && changes.map((h) => <li key={h.id}><p className="said">{h.what}</p><small className="soft">{h.user_name}, {new Date(h.created_at).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}</small></li>)}</ul>{changes?.length === 0 && <p>No changes yet.</p>}
+                <h3>Messages</h3>{messages.length === 0 && <p>None yet.</p>}<ul className="changes">{messages.map((m) => <li key={m.id}><p className="said">{m.text}</p><small className="soft">{long(m.on)}</small></li>)}</ul>{fresh > 0 && <button type="button" className="quiet" onClick={async () => { await send(`/api/jobs/${job.id}/read`); setRead(true); }}>Mark as read</button>}</section></div>
+            {tab === "changes" && <><p>Every change to this job. &ldquo;Undo&rdquo; at the top takes back the newest one, then the one before it.</p>{changes === "failed" && <p role="alert">The list did not load. Open this tab again to try once more.</p>}<ul className="changes">{Array.isArray(changes) && changes.map((h) => <li key={h.id}><p className="said">{h.what}</p><small className="soft">{h.user_name}, {new Date(h.created_at).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: zone })}</small></li>)}</ul>{changes?.length === 0 && <p>No changes yet.</p>}
               <section aria-labelledby="done"><h2 id="done">Finished with this job?</h2><p>Close it to move it off your list. Nothing is lost, and it no longer counts toward your plan.</p><div className="row"><Do path={`/api/jobs/${job.id}`} method="PATCH" body={{ closed: !job.closed }} then="/app">{job.closed ? "Open it again" : "Close this job"}</Do>{!ask && <Do path={`/api/jobs/${job.id}`} method="DELETE" confirm={`Delete ${d.name}, with its deeds and scans? This can't be undone.`} then="/app">Delete</Do>}</div>{ask && <p className="small soft">This job was closed. {ask}</p>}</section></>}
           </div>
         </div>
@@ -85,7 +84,7 @@ function Report({ d, id, flush, change, pairs }: { d: Doc; id: string; flush: ()
     setBusy(what + (deed ?? "")); setError(""); setSaid("");
     try {
       if (!(await flush())) throw new Error("Your last change is not saved yet, so nothing was made. Try again.");
-      const res = await fetch(`/api/jobs/${id}/print`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ what, deed, today: today() }) });
+      const res = await fetch(`/api/jobs/${id}/print`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ what, deed }) });
       if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? "That did not work. Try again.");
       const name = decodeURIComponent(/filename\*=UTF-8''([^;]+)/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? "deedplot.pdf"), url = URL.createObjectURL(await res.blob()), el = document.createElement("a");
       el.href = url; el.download = name; el.click(); setTimeout(() => URL.revokeObjectURL(url), 10_000); setSaid(`Saved ${name} to your downloads.`);
