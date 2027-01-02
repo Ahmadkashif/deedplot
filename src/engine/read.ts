@@ -61,7 +61,10 @@ export function lengths(t: string): (Found<Part[]> & { paren?: Part[] })[] {
     if (notLength.test(after.replace(/^[a-z]+\.?/i, ""))) continue;
     dirty.push([m.index, m.index + m[0].length + after.match(/^[a-z]+\.?/i)![0].length]);
   }
+  // "l,300 feet" is 1,300 with a letter for its first figure, and "1, 300 feet" right after a bearing is the same number with a space in it.
+  const torn = (at: number) => t.slice(0, at).match(/(?:^|[\s(])([lI|i!\]oOQzZbB]|\d{0,2}[lI|i!\]oOQzZ]\d{0,2}),$|(?<=\b[NSEW],? ?)\d{1,3}, $/);
   for (const m of t.matchAll(one)) {
+    const lost = /^\d{3}(?!\d)/.test(m[0]) ? torn(m.index) : null; if (lost && unitWords.some(([re]) => re.test(t.slice(m.index + m[0].length).trimStart()))) { spoil(m.index - lost[0].trimStart().length, m.index + m[0].length + 5); continue; }
     const d = dirty.find(([a, b]) => m.index >= a && m.index < b); if (d) { if (!out.some((o) => o.at === d[0])) spoil(...d); continue; }
     if (/[\d.\/]$/.test(t.slice(0, m.index)) || /^['"]? ?°/.test(t.slice(m.index + m[0].length))) continue;
     const rest = t.slice(m.index + m[0].length), gap = rest.match(/^[ -]*/)![0].length, u = unitWords.find(([re]) => re.test(rest.slice(gap)));
@@ -92,7 +95,10 @@ const tidy = (s: string) => s.replace(/\s+/g, " ").replace(/^[\s,;:.]+|[\s,;:]+$
 const atStart = /\b(?<!\bfrom (?:the |said )?(?:true |actual )?)(?:(?:place|point|pt\.?|p\.?|corner|station|stake|post),?(?: and place)?(?: or place)? of[ '-]{0,2}(?:the )?(?:said )?(?:beginning|commencement|starting)|to (?:the |tbe |said |its |their )*(?:place |point |corner |stake |post |station )?(?:beginning|commencement|starting (?:point|place))|(?:to|and) (?:the )?P\.? ?O\.? ?B\b|(?:stake|post|corner|point|stone|place) first (?:above )?mentioned)\b/i;
 
 /** Where a call says it is back at the beginning. "A point due north of the point of beginning" is somewhere else. */
-const startIn = (c: string) => c.replace(/\b(?:north|south|east|west)(?:erly)? of (?:the |said )?(?:true )?(?:point|place) of beginning/gi, (m) => " ".repeat(m.length)).match(atStart);
+const startIn = (c: string) => c.replace(/(?<!\bor )\b(?:(?:north|south|east|west)(?:erly|wardly)? (?:of|from)|near(?: to| by)?|nigh(?: to)?|close (?:to|by)|not far from|opposite(?: to)?|short of|above|below|beyond|towards?|in (?:a |the )?(?:direct )?line with|in sight of) (?:the |said |its |their )*(?:true |actual |original )?(?:(?:point|place|corner|stake|post|station),? of (?:the )?)?(?:beginning|commencement)/gi, (m) => " ".repeat(m.length)).match(atStart);
+/** Notes that only explain. Any other note means that a person should look at how we read the words. */
+const explains = /^(?:The deed counts this one from|The deed mentions the compass variation|The deed never says that it comes back)/;
+export const isDoubt = (note: string) => !explains.test(note);
 
 /** The corner a call runs to, and the line it follows. */
 function ends(raw: string) {
@@ -145,12 +151,18 @@ function readCall(raw: string, last: boolean): Omit<Call, "id" | "tie"> {
   }
   // "N. 35', W. 200 poles" has a minute mark where the degree mark should be.
   if (bearing && minuteMark && "d" in bearing && bearing.d === "0") { notes.push(`"${sayBearing(bearing)}" may be a degree mark read wrong. Look at the deed.`); bearing = null; }
+  // "N 045 E" is N 0° 45' E with its marks lost, or 45 degrees. Nobody can tell from the figures.
+  if (bearing && "d" in bearing && !bearing.m && /^\d{3}/.test(bearing.d) && !t.includes("°")) { notes.push(`${bearing.ns} ${bearing.d} ${bearing.ew} has no degree or minute marks. It could mean ${bearing.d[0]}° ${bearing.d.slice(1)}' or ${Number(bearing.d)}°. Look at the deed.`); bearing = null; }
   if (bearing && !legal(bearing)) { notes.push(`${sayBearing(bearing)} is not a possible bearing.`); bearing = null; }
   if (bearing && "d" in bearing && bearing.d.includes(".") && !bearing.m && /^\d+\.\d\d$/.test(bearing.d) && Number(bearing.d.split(".")[1]) < 60 && !new RegExp(`${bearing.d.replace(".", "\\.")} ?°`).test(t)) notes.push(`${bearing.d} could mean ${bearing.d.split(".")[0]} degrees ${Number(bearing.d.split(".")[1])} minutes. We read it as a decimal.`);
   // Distances the line only passes at, and the total.
-  const total = ls.find((l) => /\b(?:total (?:distance|length)?(?: of)?|in all|continuing|continue)\b[^\d;]{0,40}$/i.test(t.slice(0, l.at)) || /^,? ?(?:in all|total)\b(?![^;]{0,14}\d)/i.test(t.slice(l.end)));
+  const inAll = ls.find((l) => /\b(?:total (?:distance|length)?(?: of)?|in all)\b[^\d;]{0,40}$/i.test(t.slice(0, l.at)) || /^,? ?(?:in all|total)\b(?![^;]{0,14}\d)/i.test(t.slice(l.end)));
   const pass = (l: Found<Part[]>) => /\b(?:at|passing|crossing[^,;]{0,40}|pass(?:es)?) $/i.test(t.slice(0, l.at)) && /^[^\d]{0,80}\b(?:pass|cross|continu|a stake|an? iron|in all)|^,/i.test(t.slice(l.end));
-  const from = bs[0]?.end ?? 0, real = ls.filter((l) => !pass(l)), at = ls.filter((l) => l.v.length && l.at >= from && /\bat (?:about )?$/i.test(t.slice(0, l.at))), plainReal = real.filter((l) => !at.includes(l));
+  const from = bs[0]?.end ?? 0, further = inAll ? [] : ls.filter((l) => l.v.length && /\bcontinu(?:ing|e)\b[^\d;]{0,40}$/i.test(t.slice(0, l.at))), until = further[0] && ls.findLast((l) => l.v.length && l.at >= from && l.at < further[0].at);
+  // "300 feet to a post and continuing 50 feet to a nail" is 350 feet. "Passing a post at 300 feet, continuing 350 feet" can mean either.
+  const sum = until && (!pass(until) || further.length > 1 || feet(further[0].v) <= feet(until.v)) ? [until, ...further] : null, total = inAll ?? (sum ? { v: added(sum.map((l) => l.v)), at: sum[0].at, end: sum.at(-1)!.end } : further[0]);
+  if (sum) notes.push(`The line goes on past a point: ${sum.map((l) => sayParts(l.v)).join(" and then ")}. We added them.`); else if (until && total === further[0]) notes.push(`The deed names ${sayParts(until.v)} and then goes on ${sayParts(further[0].v)}. We took the second as the whole line.`);
+  const real = ls.filter((l) => !pass(l)), at = ls.filter((l) => l.v.length && l.at >= from && /\bat (?:about )?$/i.test(t.slice(0, l.at))), plainReal = real.filter((l) => !at.includes(l));
   // "At 225 feet a post, at 425 feet a post for corner": the line runs to the last of them.
   const farthest = at.length && !plainReal.some((l) => l.at >= from) ? at.reduce((a, b) => (feet(b.v) > feet(a.v) ? b : a)) : null, dist = total ?? farthest ?? plainReal.find((l) => l.at >= from) ?? real[0] ?? null;
   if (!total && farthest && at.length > 1) notes.push(`The deed names points at ${at.map((l) => sayParts(l.v)).join(" and ")} on this line. We ran it to the farthest.`);
@@ -179,6 +191,8 @@ function readCall(raw: string, last: boolean): Omit<Call, "id" | "tie"> {
   if (!bearing && last && atStart.test(body) && !t.includes("°") && !winds && !notes.length && !dist?.odd) return { ...call, notes: ["The deed gives no bearing here. We drew a straight line back to the beginning."], kind: "close", bearing: null, distance: dist?.v ?? [], curve: null };
   return { ...call, kind: "line", bearing, distance: dist?.v ?? [], curve: null };
 }
+/** Lengths one after the other, as one length. */
+function added(l: Part[][]): Part[] { const out: Part[] = []; for (const p of l.flat()) { const same = out.find((x) => x.unit === p.unit); if (same) same.n = String(Math.round((Number(same.n) + Number(p.n)) * 1e6) / 1e6); else out.push({ ...p }); } return out; }
 /** Cuts a chunk that holds two courses without a "thence" between them. */
 function cutCourses(raw: string): string[] {
   const way = "(?:N|S|E|W|North|South|East|West)\\b", mark = "(?:\\(\\d{1,2}\\)|\\d{1,2}[.)])";
@@ -216,6 +230,8 @@ export function readDeed(text: string): Reading {
   // "East 118 feet to a point of beginning; thence ...": one or two lines can't enclose land, so they only lead to the start.
   const pob = said >= 0 ? said : marks.length > 1 && marks[0] < 2 && marks[1] - marks[0] >= 3 ? marks[0] : -1, stop = marks.find((i) => i > pob) ?? -1; reading.closes = stop >= 0;
   const tail = stop >= 0 ? (() => { const m = startIn(chunks[stop])!; return chunks[stop].slice(m.index! + m[0].length); })() : chunks.at(-1)!;
+  const after = stop >= 0 ? chunks.slice(stop + 1).filter((c) => isCourse(c.trim())).length : 0;
+  if (after) notes.push(`The deed comes back to its beginning before its last words. ${after === 1 ? "One more call follows" : `${after} more calls follow`}, and we did not draw ${after === 1 ? "it" : "them"}.`);
   if (stop >= 0) { const m = startIn(chunks[stop])!; chunks = [...chunks.slice(0, stop), chunks[stop].slice(0, m.index! + m[0].length)]; }
   else notes.push("The deed never says that it comes back to the beginning.");
   chunks.forEach((c, i) => { const cut = cutCourses(c); cut.forEach((x, k) => reading.calls.push({ id: `c${reading.calls.length + 1}`, tie: i <= pob, ...readCall(x, i === chunks.length - 1 && k === cut.length - 1 && stop >= 0) })); });

@@ -88,7 +88,8 @@ test("a stranger signs up, plots two deeds, finds the clash, decides, prints the
   await saved(page);
 
   await neighbor(page, "Sample Church lot", church);
-  await says(page, /^The deeds agree\./);
+  await says(page, /^We found no clash on the lines we compared, but we can't say that they agree\./);
+  await expect(page.getByText(/nothing tests whether Sample Church lot closes/)).toBeVisible();
   await page.getByLabel("Neighbor", { exact: true }).selectOption({ label: "Creek Tract" });
   await says(page, "Both deeds claim the same 0.31 acre.");
 
@@ -248,7 +249,9 @@ test("a job can be worked by keyboard alone", async ({ page }) => {
   await page.locator(".call-line").nth(3).focus(); await page.keyboard.press("Enter"); await expect(page.locator(".call-line").nth(3)).toHaveAttribute("aria-expanded", "true");
   await page.getByLabel("Bearing and distance").focus(); await page.keyboard.press("Control+a"); await page.keyboard.type("N 21 E 210 feet"); await page.keyboard.press("Enter");
   await expect(page.getByText("Say who changed it.")).toBeVisible(); await page.keyboard.press("Tab"); await page.keyboard.press("Tab"); await expect(page.getByLabel("Your name")).toBeFocused(); await page.keyboard.type("June"); await page.keyboard.press("Enter");
-  await expect(page.locator(".call-line").nth(3)).toContainText("N 21° E"); await tab(page, "Conflicts"); await says(page, /^The deeds agree\./);
+  await expect(page.locator(".call-line").nth(3)).toContainText("N 21° E"); await tab(page, "Conflicts");
+  // The shared line meets now, but our own deed no longer closes, so this is not yet an agreement.
+  await says(page, /we can't say that they agree\./); await expect(page.getByText(/Hill Tract ends .* from its beginning, so a line in it is wrong or missing/)).toBeVisible();
 });
 
 test("the drawing on the home page is worked out live", async ({ page }) => {
@@ -267,4 +270,18 @@ test("every page is accessible and fits the screen", async ({ page }) => {
   for (const path of ["/", "/how-it-works", "/pricing", "/method", "/help", "/contact", "/privacy", "/terms", "/sign-up", "/sign-in", "/forgot", "/reset", "/no-such-page"]) { await page.goto(path); await checkPage(page); }
   await signUp(page);
   for (const path of ["/app", "/app/new", "/app/files", "/app/history", "/app/settings", "/app/account"]) { await page.goto(path); await checkPage(page); }
+});
+
+const home = "Beginning at a white oak; thence East 400 feet to an iron pin; thence North 500 feet to a stone; thence West 400 feet to a hickory; thence South 500 feet to the beginning.";
+test("land sold twice, neighbors over each other and a doubted call are all said, on the page, in the list and in the report", async ({ page }) => {
+  test.setTimeout(120_000); await signUp(page, "June", "Larkfield Surveying"); await start(page, "Home Lot", home, "Sold twice");
+  await neighbor(page, "Second Deed", "Beginning at a white oak; thence North 500 feet to a hickory; thence East 200 feet to a stake; thence South 500 feet to a stake; thence West 200 feet to the beginning.");
+  await says(page, "Both deeds claim the same 2.30 acres."); await expect(page.getByText(/both tracts lie on the same side of/)).toBeVisible(); await saved(page); await checkPage(page);
+  await neighbor(page, "Third Deed", "Beginning at a white oak; thence North 500 feet to a hickory; thence East one hundred fifty (160) feet to a stake; thence South 500 feet to a stake; thence West 150 feet to the beginning.");
+  await expect(page.getByRole("heading", { name: "Second Deed and Third Deed both claim the same 1.72 acres." })).toBeVisible(); await expect(page.getByText(/We may have read call 2 of Third Deed wrong/)).toBeVisible(); await saved(page); await checkPage(page);
+  await tab(page, "Deeds"); await page.getByLabel("Deed", { exact: true }).selectOption({ label: "Third Deed" }); await expect(page.getByRole("heading", { name: "It closes, if call 2 is read right" })).toBeVisible();
+  await page.locator(".call-line").nth(1).click(); await page.getByRole("button", { name: "I looked at the deed, and this is right" }).click(); await expect(page.getByRole("heading", { name: "It closes", exact: true })).toBeVisible(); await expect(page.getByText(/Checked by June/)).toBeVisible(); await saved(page); await checkPage(page);
+  await tab(page, "Changes"); await expect(page.getByText(/call 2, was checked by June/)).toBeVisible();
+  await tab(page, "Report"); const text = await words((await print(page, "Boundary report")).data); for (const s of ["Both deeds claim the same 2.30 acres", "Second Deed and Third Deed both claim the same 1.72 acres", "Call 2 was checked by June"]) expect(text).toContain(s);
+  await page.goto("/app"); await expect(page.getByText("both claim the same 1.72 acres.")).toBeVisible(); await checkPage(page);
 });

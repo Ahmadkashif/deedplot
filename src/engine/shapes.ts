@@ -19,6 +19,12 @@ function cut(kind: number, subject: P[][], tools: P[][]): Piece[] {
     return { ring, area, width: round ? 2 * area / round : 0 };
   }).filter((p) => p.area > 1e-3).sort((a, b) => b.area - a.area);
 }
+/** Somewhere this piece is wider than `feet`. A long wedge is thin on average and still wide at one end. */
+export function widerThan(p: Piece, feet: number): boolean {
+  if (p.width > feet) return true; if (p.area <= feet * feet / 2) return false;
+  const c = new Clipper.ClipperOffset(2, GRID / 100), out: Path[] = []; c.AddPaths([poly(p.ring)], Clipper.JoinType.jtMiter, Clipper.EndType.etClosedPolygon); c.Execute(out, -feet / 2 * GRID);
+  return out.length > 0;
+}
 const { ctIntersection, ctDifference } = Clipper.ClipType;
 export const sumOf = (l: Piece[]) => l.reduce((s, p) => s + p.area, 0);
 export const both = (a: P[], b: P[]) => cut(ctIntersection, [a], [b]);

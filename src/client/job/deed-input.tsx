@@ -1,8 +1,8 @@
 "use client";
 import { useDeferredValue, useId, useMemo, useState } from "react";
-import { acres, tracts } from "@/engine";
+import { tracts } from "@/engine";
 import { type Deed, toDeed } from "@/product/doc";
-import { draw, ft, numberOf, ratio } from "@/product/look";
+import { acresOf, closing, draw, ft, numberOf } from "@/product/look";
 import { sceneOf } from "@/product/scene";
 import { count } from "@/product/words";
 import { Text } from "../fields";
@@ -53,5 +53,6 @@ function Seen({ text }: { text: string }) {
 export function sumUp(d: Deed): string {
   const { plot, holes } = draw(d);
   if (holes.length || !plot.off) return holes.length === 1 && plot.gaps[0]?.feet != null ? `Call ${numberOf(d, holes[0].call)} can't be drawn. It leaves a hole of ${ft(plot.gaps[0].feet)}.` : `${count(holes.length, "call")} can't be drawn yet.`;
-  return `${plot.off.ratio === null ? "It ends at the beginning" : `It ends ${ft(plot.off.feet)} from the beginning, ${ratio(plot.off.ratio)}`}${plot.area === null ? "." : `, and holds ${acres(plot.area).toFixed(2)} acres.`}`;
+  const c = closing(d, { plot, holes }), held = acresOf(plot);
+  return `${c.title === "It closes" ? "It ends at the beginning" : c.title.startsWith("It ends") ? `${c.title}, ${c.fact}` : plot.untested ? "The last call gives no figures, so nothing tests if it closes. The drawing ends at the beginning" : c.title}${held === null ? "." : `, and holds ${held.toFixed(2)} acres.`}`;
 }

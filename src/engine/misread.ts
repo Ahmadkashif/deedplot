@@ -84,8 +84,15 @@ export function misreads(ours: Deed, theirs: Deed, fit: { a: number; b: number; 
     });
   }
   found.sort((x, y) => Number(y.closes) - Number(x.closes) || x.closesAfter - y.closesAfter);
-  return { tried, found };
+  return { tried, found: once(found) };
 }
+/** "S 04°" and "S 4°" are the same change, so only the plain one stays. */
+function once<T extends { call: string; slip: Slip; deed?: string; also?: string | null }>(l: T[]): T[] {
+  const key = (c: T) => [c.deed, c.call, c.also, bare(c.slip.to)].join(), best = new Map<string, T>();
+  for (const c of l) { const k = key(c), was = best.get(k); if (!was || c.slip.to.length < was.slip.to.length) best.set(k, c); }
+  return l.flatMap((c) => { const k = key(c), b = best.get(k); best.delete(k); return b ? [b] : []; });
+}
+const bare = (s: string) => s.replace(/(?<![\d.])0+(?=\d)/g, "").replace(/(\.\d*?)0+(?!\d)/g, "$1").replace(/\.(?!\d)/g, "");
 /** One deed on its own: single slips that would make it close. */
 export function closers(deed: Deed, tolerance: number): Omit<Candidate, "deed" | "also">[] {
   const now = plot(deed.calls), was = now.off?.feet; if (!was || was <= tolerance || now.gaps.length) return [];
@@ -93,5 +100,5 @@ export function closers(deed: Deed, tolerance: number): Omit<Candidate, "deed" |
   const step = (c: Call) => { if (!c.bearing || missing(c).length) return null; const a = azimuth(c.bearing) * Math.PI / 180, l = feet(c.distance); return [l * Math.sin(a), l * Math.cos(a)]; }, leans = deed.calls.some((c) => c.curve), sum = leans ? null : deed.calls.filter((c) => !c.tie && c.kind === "line").reduce<number[] | null>((t, c) => { const v = step(c); return t && v && [t[0] + v[0], t[1] + v[1]]; }, [0, 0]);
   const end = sum && Math.abs(Math.hypot(sum[0], sum[1]) - was) < 0.01 ? sum : null;
   const far = (c: Call, to: Call) => { const v = end && step(c), w = v && step(to); return !!w && Math.hypot(end![0] - v![0] + w[0], end![1] - v![1] + w[1]) > tolerance + 0.01; };
-  return deed.calls.flatMap((c, i) => (c.tie ? [] : changes(c).flatMap((ch) => { if (far(c, ch.call)) return []; const p = plot(deed.calls.map((x, k) => (k === i ? ch.call : x))); return p.off && p.off.feet <= tolerance && !p.crosses ? [{ call: c.id, slip: ch.slip, closesBefore: was, closesAfter: p.off.feet, closes: true }] : []; }))).sort((a, b) => a.closesAfter - b.closesAfter);
+  return once(deed.calls.flatMap((c, i) => (c.tie ? [] : changes(c).flatMap((ch) => { if (far(c, ch.call)) return []; const p = plot(deed.calls.map((x, k) => (k === i ? ch.call : x))); return p.off && p.off.feet <= tolerance && !p.crosses ? [{ call: c.id, slip: ch.slip, closesBefore: was, closesAfter: p.off.feet, closes: true }] : []; }))).sort((a, b) => a.closesAfter - b.closesAfter));
 }

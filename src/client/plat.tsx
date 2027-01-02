@@ -48,10 +48,14 @@ const labels = scene.tracts.map((t, i) => {
   });
   const names = labels.flatMap((l) => (l ? [{ x0: l.q[0] - l.half - 6, x1: l.q[0] + l.half + 6, y0: l.q[1] - 16 - (l.name.length - 1) * 9, y1: l.q[1] + 6 + l.acres.length * 18 + (l.name.length - 1) * 9 }] : []));
   for (const t of tags) if (t.full) { const half = t.words.length * 3.3, c = Math.cos(t.turn * Math.PI / 180), n = Math.sin(t.turn * Math.PI / 180); for (let k = -1; k <= 1; k += 0.1) { const x = t.q[0] + k * half * c, y = t.q[1] + k * half * n; if (names.some((b) => x > b.x0 && x < b.x1 && y > b.y0 && y < b.y1)) { t.full = false; break; } } }
+  // Two long labels on lines that run close together would cover each other, so the later one shrinks to its number.
+  const along = (t: (typeof tags)[number]): P[] => { const half = t.words.length * 3.3, a = t.turn * Math.PI / 180, out: P[] = []; for (let k = -half; k <= half; k += 7) out.push([t.q[0] + k * Math.cos(a), t.q[1] + k * Math.sin(a)]); return out; };
+  tags.forEach((t, i) => { if (!t.full) return; const mine = along(t); if (tags.slice(0, i).some((u) => u.full && along(u).some((p) => mine.some((q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 13)))) t.full = false; });
+  const long = tags.flatMap((t) => (t.full ? along(t) : []));
   // Two numbers on a narrow strip would sit on top of each other, and a number can fall on a tract's name, so it slides along its own line.
   tags.forEach((t, i) => {
     if (t.full) return; const [a, b] = [at(t.s.pts[0]), at(t.s.pts.at(-1)!)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, from = t.q;
-    const free = (q: P) => !tags.slice(0, i).some((u) => !u.full && Math.hypot(u.q[0] - q[0], u.q[1] - q[1]) < 15) && !names.some((n) => q[0] > n.x0 && q[0] < n.x1 && q[1] > n.y0 && q[1] < n.y1);
+    const free = (q: P) => !tags.slice(0, i).some((u) => !u.full && Math.hypot(u.q[0] - q[0], u.q[1] - q[1]) < 15) && !long.some((p) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 11) && !names.some((n) => q[0] > n.x0 && q[0] < n.x1 && q[1] > n.y0 && q[1] < n.y1);
     for (let k = 0; k * 9 < L / 2; k++) for (const way of [1, -1]) { const q: P = [r1(from[0] + (b[0] - a[0]) / L * k * 9 * way), r1(from[1] + (b[1] - a[1]) / L * k * 9 * way)]; if (free(q)) { t.q = q; return; } }
   });
   return (

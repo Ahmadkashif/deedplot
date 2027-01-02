@@ -5,16 +5,16 @@ import type { Call, Reading } from "./read.ts";
 import { overlapArea } from "./shapes.ts";
 
 /** A deed that can be laid down: its ring, always walked the same way round, and what each corner and line is called. */
-export type Ring = { corners: { at: P; says: string; /** The deed's own number for this corner: 0 is the beginning. */ n: number }[]; lines: { side: Side; call: Call | null; back: boolean }[]; area: number };
+export type Ring = { corners: { at: P; says: string; /** The deed's own number for this corner: 0 is the beginning. */ n: number }[]; lines: { side: Side; call: Call | null; back: boolean }[]; area: number; /** From the end of the last call to the beginning, east and north. Null when it closes or nothing tests it. */ off: P | null };
 const other = (s: Side): Side => ({ ...s, from: s.to, to: s.from, arc: s.arc && { ...s.arc, side: s.arc.side === "left" ? "right" : "left" } });
-/** `clockwise` for the neighbor and not for us, so that a shared line runs the same way in both. */
+/** `clockwise` for the neighbor and not for us, so that a shared line runs the same way in both. The same way round for both lays them on the same side of it. */
 export function ringUp(reading: Pick<Reading, "start" | "calls">, plot: Plot, clockwise: boolean): Ring | null {
-  if (plot.area === null || plot.sides.length < 3) return null;
+  if (plot.area === null || plot.sides.length < 3) return null; const off: P | null = plot.off && plot.off.feet > 1 && !plot.untested && plot.sides.at(-1)!.open === "closing" ? [plot.off.east, plot.off.north] : null;
   const calls = new Map(reading.calls.map((c) => [c.id, c])), says = plot.sides.map((s, i) => { if (!i) return reading.start; const p = plot.sides[i - 1]; return (p.call && calls.get(p.call)?.to) || ""; });
   const isCw = signed(ringOf(plot.sides)) < 0, n = plot.sides.length, corner = (i: number) => ({ at: plot.sides[i].from, says: says[i], n: i }), call = (s: Side) => (s.call ? calls.get(s.call) ?? null : null);
-  if (isCw === clockwise) return { corners: plot.sides.map((_, i) => corner(i)), lines: plot.sides.map((side) => ({ side, call: call(side), back: false })), area: plot.area };
+  if (isCw === clockwise) return { corners: plot.sides.map((_, i) => corner(i)), lines: plot.sides.map((side) => ({ side, call: call(side), back: false })), area: plot.area, off };
   const order = Array.from({ length: n }, (_, k) => (n - k) % n);
-  return { corners: order.map(corner), lines: order.map((i) => { const s = plot.sides[(i - 1 + n) % n]; return { side: other(s), call: call(s), back: true }; }), area: plot.area };
+  return { corners: order.map(corner), lines: order.map((i) => { const s = plot.sides[(i - 1 + n) % n]; return { side: other(s), call: call(s), back: true }; }), area: plot.area, off };
 }
 export type Pose = { /** Degrees clockwise. */ turn: number; dx: number; dy: number };
 export const place = ({ turn, dx, dy }: Pose, [x, y]: P): P => { const a = turn * Math.PI / 180, c = Math.cos(a), s = Math.sin(a); return [x * c + y * s + dx, -x * s + y * c + dy]; };
@@ -42,10 +42,19 @@ export type Pair = {
   /** Corners at each end, by place in the ring. */
   from: [number, number]; to: [number, number];
 };
-export type Fit = { a: number; b: number; turn: number; pairs: Pair[]; score: number; why: string[]; shared: number };
+export type Fit = { a: number; b: number; turn: number; pairs: Pair[]; score: number; why: string[]; shared: number; /** How much the names of the shared corners and lines speak for it. */ said: number; /** How many of the lines lie on each other. */ near: number };
 const mod = (i: number, n: number) => ((i % n) + n) % n;
-/** Walks both deeds away from the shared corner for as long as they still run much the same way. */
-export function pairUp(A: Ring, B: Ring, a: number, b: number, turn: number): Pair[] {
+/** Whether two lines from the same corner are meant to be one, though they run apart: the line of the other deed would make this deed close, or the words say so. */
+function sameLine(A: Ring, B: Ring, i: number, j: number, dir: 1 | -1, turn: number, names: Names): boolean {
+  const at = (R: Ring, k: number) => { const n = R.lines.length, l = R.lines[mod(dir === 1 ? k : k - 1, n)], p = R.corners[mod(k, n)].at, q = R.corners[mod(k + dir, n)].at; return { l, v: [q[0] - p[0], q[1] - p[1]] as P, s: (l.back ? -1 : 1) * dir }; };
+  const x = at(A, i), y = at(B, j); if (x.l.side.open || y.l.side.open || !x.l.call || !y.l.call) return false;
+  const spin = (v: P, t: number) => place({ turn: t, dx: 0, dy: 0 }, v), shut = (off: P | null, s: number, was: P, now: P) => { if (!off) return false; const all = Math.hypot(...off); return Math.hypot(off[0] - s * (now[0] - was[0]), off[1] - s * (now[1] - was[1])) <= Math.max(0.5, all * 0.03); };
+  if (shut(A.off, x.s, x.v, spin(y.v, turn)) || shut(B.off, y.s, y.v, spin(x.v, -turn))) return true;
+  const o: P = [0, 0], bend = apart(heading(o, x.v), heading(o, y.v) + turn), lx = Math.hypot(...x.v), ly = Math.hypot(...y.v);
+  return bend < 150 && (runsAlong(x.l.call, names.theirs) || runsAlong(y.l.call, names.ours)) && (Math.abs(lx - ly) < Math.max(0.05, lx * 0.001) || bend < 0.02);
+}
+/** Walks both deeds away from the shared corner for as long as they still run much the same way. With `names` it also goes on over a line that was written wrong in one of them. */
+export function pairUp(A: Ring, B: Ring, a: number, b: number, turn: number, names?: Names): Pair[] {
   const na = A.lines.length, nb = B.lines.length, out: Pair[] = [];
   const go = (dir: 1 | -1) => {
     // A deed that doesn't close has two versions of its beginning. Step from one to the other and go on along the boundary.
@@ -65,6 +74,8 @@ export function pairUp(A: Ring, B: Ring, a: number, b: number, turn: number): Pa
         const cost = bend / 25 + long * 2 - Math.max(0, t) * 0.7 + (ka + kb - 2) * 0.12;
         if (bend < 25 && long < 0.35 && cost < 0.8 && (!best || cost < best.cost)) best = { ka, kb, cost };
       }
+      const used = (k: "a" | "b") => [...got, ...out].reduce((s, p) => s + p[k].length, 0);
+      if (!best && names && used("a") + 1 < na && used("b") + 1 < nb && sameLine(A, B, i, j, dir, turn, names)) best = { ka: 1, kb: 1, cost: 0 };
       if (!best) break;
       const ia = i + dir * best.ka, jb = j + dir * best.kb, list = (s: number, k: number, n: number) => Array.from({ length: k }, (_, x) => mod(dir === 1 ? s + x : s - 1 - x, n));
       const p: Pair = { a: list(i, best.ka, na), b: list(j, best.kb, nb), from: [mod(i, na), mod(j, nb)], to: [mod(ia, na), mod(jb, nb)] };
@@ -79,20 +90,28 @@ const path = (R: Ring, i: number, dir: 1 | -1, k: number) => { let s = 0; for (l
 
 export type Names = { ours: string; theirs: string };
 const nameWords = (s: string) => words(s).filter((w) => !dull.has(w) && w.length > 2 && !["deed", "book", "page", "tract", "neighbor", "parcel"].includes(w));
-/** Every reasonable way to lay the two deeds side by side, best first. */
-export function fits(A: Ring, B: Ring, names: Names): Fit[] {
+/** The deed says that this call runs along the land with this name. "A corner with the Hill Tract" only names a corner. */
+export function runsAlong(c: Call, name: string): boolean {
+  const want = nameWords(name); if (!want.length || !c.along) return false; const has = new Set(words(c.along));
+  return want.every((w) => has.has(w)) && !/\bcorner (?:with|of|to|between|common)\b/i.test(c.words.slice(0, c.words.indexOf(c.along)).slice(-24));
+}
+/** Every reasonable way to lay the two deeds side by side, best first. With `over`, both lie on the same side of the line, as when land is sold twice. */
+export function fits(A: Ring, B: Ring, names: Names, over = false): Fit[] {
   const out: Fit[] = [], na = A.corners.length, nb = B.corners.length, small = Math.min(A.area, B.area);
-  const mine = nameWords(names.ours), yours = nameWords(names.theirs);
+  const mine = nameWords(names.ours), yours = nameWords(names.theirs), walked = new Set<string>();
   for (let a = 0; a < na; a++) for (let b = 0; b < nb; b++) {
     const t0 = alike(A.corners[a].says, B.corners[b].says);
     const turns = new Set([0]);
     for (const d of [0, -1]) { const t = turnTo(heading(B.lines[mod(b + d, nb)].side.from, B.lines[mod(b + d, nb)].side.to), heading(A.lines[mod(a + d, na)].side.from, A.lines[mod(a + d, na)].side.to)); if (Math.abs(t) > 0.02 && Math.abs(t) < 8) turns.add(Math.round(t * 3600) / 3600); }
     for (const turn of turns) {
-      const pairs = pairUp(A, B, a, b, turn); if (!pairs.length) continue;
-      const pose = poseAt(A, B, a, b, turn), why: string[] = []; let score = 0, shared = 0, same = 0;
+      // Two copies of one long deed match all the way round, so one walk answers for every corner on it.
+      const here = (i: number, j: number) => `${i} ${j} ${turn.toFixed(1)}`; if (over && walked.has(here(a, b))) continue;
+      let pairs = pairUp(A, B, a, b, turn), score = 0; if (over) for (const p of pairs) { walked.add(here(...p.from)); walked.add(here(...p.to)); } if (!pairs.length && !over && !turn && (A.off || B.off)) { pairs = pairUp(A, B, a, b, turn, names); score = 1.5; } if (!pairs.length) continue;
+      const pose = poseAt(A, B, a, b, turn), why: string[] = []; let shared = 0, same = 0;
       for (const p of pairs) {
         const l = len(A.corners[p.from[0]].at, A.corners[p.to[0]].at), lb = len(B.corners[p.from[1]].at, B.corners[p.to[1]].at), off = Math.max(len(A.corners[p.from[0]].at, place(pose, B.corners[p.from[1]].at)), len(A.corners[p.to[0]].at, place(pose, B.corners[p.to[1]].at)));
         shared += l; const near = Math.max(0, 1 - off / Math.max(2, l * 0.06)); same += near; score += near * 1.2 + (Math.abs(l - lb) < Math.max(0.05, l * 0.001) ? 0.6 : 0);
+        if (over) continue;
         for (const c of p.a) if (A.lines[c].call && yours.some((w) => words(A.lines[c].call!.along + " " + A.lines[c].call!.to).includes(w))) { score += 1.1; why.push("ours"); }
         for (const c of p.b) if (B.lines[c].call && mine.some((w) => words(B.lines[c].call!.along + " " + B.lines[c].call!.to).includes(w))) { score += 1.1; why.push("theirs"); }
       }
@@ -101,19 +120,18 @@ export function fits(A: Ring, B: Ring, names: Names): Fit[] {
       score += texts * 1.3 + (t0.score > 0 ? t0.score * 0.8 : 0) - Math.abs(turn) * 0.12 - (turn ? 1.2 : 0);
       // Overlap only lowers the score, so a position that is out already needs no measuring.
       if (score <= 0.6) continue;
-      const over = overlapArea(A.lines.map((l) => l.side), B.lines.map((l) => moved(pose, l.side)));
-      score -= Math.min(4, (over / small) * 8);
+      if (!over) score -= Math.min(4, (overlapArea(A.lines.map((l) => l.side), B.lines.map((l) => moved(pose, l.side))) / small) * 8);
       const say = [
         t0.shared.length ? `Both deeds name this corner: "${A.corners[a].says}" and "${B.corners[b].says}".` : "",
         why.includes("ours") ? `Our deed says it runs along ${names.theirs}.` : "", why.includes("theirs") ? `The neighbor's deed says it runs along ${names.ours}.` : "",
         same >= 0.8 ? `${pairs.length === 1 ? "One line runs" : `${pairs.length} lines run`} the same way in both.` : "", turn ? "The neighbor's bearings are turned to match ours." : "",
       ].filter(Boolean);
-      out.push({ a, b, turn, pairs, score, why: say, shared });
+      out.push({ a, b, turn, pairs, score, why: say, shared, said: texts + why.length, near: same });
     }
   }
   out.sort((x, y) => y.score - x.score);
   // The same position reached from another corner is not another answer.
   const kept: Fit[] = [];
   for (const f of out) { const p = poseAt(A, B, f.a, f.b, f.turn), mid = B.corners[0].at; if (!kept.some((k) => { const q = poseAt(A, B, k.a, k.b, k.turn); return Math.abs(k.turn - f.turn) < 0.2 && len(place(p, mid), place(q, mid)) < 3; })) kept.push(f); if (kept.length === 6) break; }
-  return kept.filter((f) => f.score > 0.6);
+  return kept.filter((f) => f.score > 0.6).map((f) => (over ? f : { ...f, pairs: pairUp(A, B, f.a, f.b, f.turn, names) }));
 }

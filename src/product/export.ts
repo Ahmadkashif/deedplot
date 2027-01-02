@@ -1,18 +1,18 @@
 /** The drawing for CAD, and the calls for a spreadsheet. */
 import { feet, moved, type P, place, type Pose, type Side, trace } from "../engine/index.ts";
 import type { Doc } from "./doc.ts";
-import { draw, lineUp, numberOf, poses, sayCall } from "./look.ts";
+import { draw, lineUp, numberOf, overNeighbors, poses, sayCall } from "./look.ts";
 
 /** Every tract in one place, with ours at rest. A neighbor that isn't lined up has no place yet. */
 export function layout(d: Doc) {
   const ours = draw(d.ours), pairs = d.neighbors.map((n) => lineUp(d, n, ours)), at = poses(d, pairs);
-  return { ours, pairs, tracts: [{ deed: d.ours, drawn: ours, pose: { turn: 0, dx: 0, dy: 0 } as Pose | null }, ...d.neighbors.map((n, i) => ({ deed: n, drawn: pairs[i].theirs, pose: at[i] }))] };
+  return { ours, pairs, /** Neighbors over each other. */ cross: overNeighbors(d, pairs), tracts: [{ deed: d.ours, drawn: ours, pose: { turn: 0, dx: 0, dy: 0 } as Pose | null }, ...d.neighbors.map((n, i) => ({ deed: n, drawn: pairs[i].theirs, pose: at[i] }))] };
 }
 const layer = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 28) || "TRACT";
 /** Plain DXF, release 12, in feet. Curves are real arcs. */
 export function dxf(d: Doc): string {
   const out: string[] = [], put = (...l: (string | number)[]) => { for (let i = 0; i < l.length; i += 2) out.push(String(l[i]), typeof l[i + 1] === "number" && ![62, 70, 66].includes(l[i] as number) ? (l[i + 1] as number).toFixed(6) : String(l[i + 1])); };
-  const { tracts, pairs } = layout(d), used = new Set<string>(), names = tracts.map((t) => { let n = layer(t.deed.name), k = 2; while (used.has(n)) n = `${layer(t.deed.name)}_${k++}`; used.add(n); return n; });
+  const { tracts, pairs, cross } = layout(d), used = new Set<string>(), names = tracts.map((t) => { let n = layer(t.deed.name), k = 2; while (used.has(n)) n = `${layer(t.deed.name)}_${k++}`; used.add(n); return n; });
   const ascii = (s: string) => s.replace(/°/g, "%%d").replace(/[^\x20-\x7e]/g, "?").replace(/\s+/g, " ");
   const layers = [...names.flatMap((n, i) => [[n, i ? 5 : 7], [`${n}_TEXT`, i ? 5 : 7], [`${n}_NOT_IN_DEED`, 1]] as [string, number][]), ["OVERLAP", 6], ["GAP", 30]] as [string, number][];
   put(0, "SECTION", 2, "HEADER", 9, "$ACADVER", 1, "AC1009", 0, "ENDSEC", 0, "SECTION", 2, "TABLES", 0, "TABLE", 2, "LTYPE", 70, 1, 0, "LTYPE", 2, "CONTINUOUS", 70, 0, 3, "Solid line", 72, "65", 73, "0", 40, 0, 0, "ENDTAB", 0, "TABLE", 2, "LAYER", 70, layers.length);
@@ -33,6 +33,7 @@ export function dxf(d: Doc): string {
     if (pts.length < 2) return; put(0, "ARC", 8, l, 10, x, 20, y, 30, 0, 40, R, 50, deg(f), 51, deg(t));
   }
   for (const p of pairs) { p.clash?.overlaps.forEach((o) => poly("OVERLAP", o.ring)); p.clash?.gaps.forEach((o) => poly("GAP", o.ring)); }
+  for (const c of cross) c.pieces.forEach((o) => poly("OVERLAP", o.ring));
   put(0, "ENDSEC", 0, "EOF");
   return `${out.join("\r\n")}\r\n`;
 }
