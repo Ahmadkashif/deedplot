@@ -3,7 +3,7 @@ import { type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState }
 import { type Candidate, place, plot, type Pose, ringUp, withSlip } from "@/engine";
 import type { Deed, Doc, Neighbor } from "@/product/doc";
 import type { DatedMessage, Job } from "@/product/jobs";
-import { draw, type Drawn, lineUp, type Pairing, poses, sayCall, stateOf } from "@/product/look";
+import { draw, type Drawn, lineUp, overNeighbors, type Pairing, poses, sayCall, stateOf } from "@/product/look";
 import { type Scene, sceneOf, type SceneSide } from "@/product/scene";
 import { count, limits, long } from "@/product/words";
 import { Do, ShareLink } from "../account-forms";
@@ -24,9 +24,9 @@ function useLayout(d: Doc) {
   const held = useRef<{ ours: Deed; drawn: Drawn; pairs: Map<Neighbor, Pairing> } | null>(null);
   return useMemo(() => {
     const was = held.current?.ours === d.ours ? held.current : null, drawn = was?.drawn ?? draw(d.ours), pairs = new Map(d.neighbors.map((n) => [n, was?.pairs.get(n) ?? lineUp(d, n, drawn)]));
-    held.current = { ours: d.ours, drawn, pairs }; const list = d.neighbors.map((n) => pairs.get(n)!), at = poses(d, list);
+    held.current = { ours: d.ours, drawn, pairs }; const list = d.neighbors.map((n) => pairs.get(n)!), at = poses(d, list), cross = overNeighbors(d, list);
     const tracts = [{ deed: d.ours as Deed, drawn, pose: { turn: 0, dx: 0, dy: 0 } as Pose | null }, ...d.neighbors.map((n, i) => ({ deed: n as Deed, drawn: list[i].theirs, pose: at[i] }))];
-    return { pairs: list, tracts, scene: sceneOf(tracts, list.map((p) => p.clash)) };
+    return { pairs: list, cross, tracts, scene: sceneOf(tracts, list.map((p) => p.clash), cross) };
   }, [d]);
 }
 /** The deed as it would be drawn if one possible cause were put right, held at the corner both deeds share. */
@@ -38,7 +38,7 @@ function ghostOf(d: Doc, n: Neighbor, p: Pairing, c: Candidate, pose: Pose | nul
 }
 export function JobScreen({ job, link, messages, today, zone, start, me, ask }: { job: Job; link: Link; messages: DatedMessage[]; /** The day in the workspace */ today: string; /** Its time zone */ zone: string; start: Tab; me: string; /** Whom to ask when this person can't delete the job */ ask: string | null }) {
   const f = useJob(job), d = f.doc, [tab, setTab] = useState<Tab>(start), [hot, setHot] = useState<Hot>(null), [at, setAt] = useState(0), [deed, setDeed] = useState(0), [shown, show] = useState<Candidate | null>(null), [focus, zoom] = useState<Focus>(null), [read, setRead] = useState(false), [changes, setChanges] = useState<Item[] | "failed" | null>(null);
-  const { pairs, tracts, scene } = useLayout(d), i = Math.min(at, d.neighbors.length - 1), n = d.neighbors[i], tie = scene.sides.some((s) => s.open);
+  const { pairs, cross, tracts, scene } = useLayout(d), i = Math.min(at, d.neighbors.length - 1), n = d.neighbors[i], tie = scene.sides.some((s) => s.open);
   const ghost = useMemo(() => (shown && n && pairs[i] ? ghostOf(d, n, pairs[i], shown, tracts[i + 1].pose) : null), [shown, n, pairs, i, d, tracts]);
   const go = (t: Tab) => { setTab(t); window.history.replaceState(null, "", `?tab=${t}`); };
   const keys = (e: KeyboardEvent) => { const k = tabs.findIndex(([t]) => t === tab), m = e.key === "ArrowRight" ? k + 1 : e.key === "ArrowLeft" ? k - 1 : e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 : null; if (m === null) return; e.preventDefault(); const t = tabs[(m + tabs.length) % tabs.length][0]; go(t); document.getElementById(`tab-${t}`)?.focus(); };
@@ -48,7 +48,7 @@ export function JobScreen({ job, link, messages, today, zone, start, me, ask }: 
   const says = useCallback((s: SceneSide) => { const c = (s.tract ? d.neighbors[s.tract - 1] : d.ours)?.calls.find((x) => x.id === s.call); return c ? `${s.n}. ${c.kind === "close" ? "To the beginning" : sayCall(c)}` : ""; }, [d]);
   const bad = shown && n && !pairs[i]?.clash ? null : shown; useEffect(() => { if (shown && !ghost) show(null); }, [shown, ghost]);
   useEffect(() => { if (tab !== "changes") return; let off = false; void (async () => { await f.flush(); const out: { changes: Item[] } | null = await fetch(`/api/jobs/${job.id}/changes`).then((r) => (r.ok ? r.json() : null)).catch(() => null); if (!off) setChanges(out?.changes ?? "failed"); })(); return () => { off = true; }; }, [tab, job.id, f.flush, f.doc]);
-  const fresh = read ? 0 : messages.filter((m) => !m.read_at).length, off = d.neighbors.filter((_, k) => !scene.tracts[k + 1]), clashes = pairs.filter((p) => ["clash", "stops"].includes(stateOf(p))).length, one = hot && (hot.tract ? d.neighbors[hot.tract - 1] : d.ours), call = one?.calls.find((c) => c.id === hot?.call);
+  const fresh = read ? 0 : messages.filter((m) => !m.read_at).length, off = d.neighbors.filter((_, k) => !scene.tracts[k + 1]), clashes = pairs.filter((p) => ["clash", "stops"].includes(stateOf(p))).length + cross.length, one = hot && (hot.tract ? d.neighbors[hot.tract - 1] : d.ours), call = one?.calls.find((c) => c.id === hot?.call);
   return (
     <>
       <div className="job-top"><div><h1>{d.name}</h1><p className="soft">{[d.place, d.ref, job.closed && "Closed"].filter(Boolean).join(", ")}</p></div><div className="row"><span role="status">{f.state === "saving" ? "Saving" : f.state === "saved" ? "Saved" : ""}</span><button type="button" className="quiet" onClick={() => { show(null); void f.undo(); }}>Undo</button></div></div>
@@ -63,7 +63,7 @@ export function JobScreen({ job, link, messages, today, zone, start, me, ask }: 
         <div className="side-panel">
           <div className="tabs" role="tablist" aria-label="This job" onKeyDown={keys}>{tabs.map(([t, name]) => <button key={t} id={`tab-${t}`} role="tab" type="button" aria-selected={tab === t} aria-controls="tab-panel" tabIndex={tab === t ? 0 : -1} onClick={() => go(t)}>{name}{t === "conflicts" && clashes > 0 && ` (${clashes})`}{t === "report" && fresh > 0 && ` (${fresh} new)`}</button>)}</div>
           <div id="tab-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} tabIndex={-1}>
-            {tab === "conflicts" && <Conflicts {...{ d, change: f.change, me, today, hot, pick: setHot, pairs, at, setAt, shown, show, zoom, toDeeds }} />}
+            {tab === "conflicts" && <Conflicts {...{ d, change: f.change, me, today, hot, pick: setHot, pairs, cross, at, setAt, shown, show, zoom, toDeeds }} />}
             {tab === "deeds" && <Deeds {...{ d, change: f.change, me, today, hot, pick: setHot, at: deed, setAt: setDeed }} />}
             {/* Kept on the page while hidden, so a link just made is still there on the way back. */}
             <div hidden={tab !== "report"}><Report {...{ d, id: job.id, flush: f.flush, change: f.change, pairs }} />

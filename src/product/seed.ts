@@ -3,7 +3,7 @@ import { bend, church, creek, ferry, hill, landing } from "./deeds.ts";
 import { type Doc, readDoc, toDeed, toNeighbor } from "./doc.ts";
 import { addJob } from "./jobs.ts";
 
-/** The job on the website: Creek's line crosses into Hill over one call, and Church agrees. */
+/** The job on the website: Creek's line crosses into Hill over one call, and Church fits, though its last call has no figures. */
 export const hillJob = (): Doc => readDoc({
   name: "Hill Tract, Sample Mill Road", place: "Sample County", client: "Sample Title Office", ref: "SAMPLE-101",
   ours: toDeed("ours", "Hill Tract", hill, { source: "Sample Deed Book 000, page 14" }),

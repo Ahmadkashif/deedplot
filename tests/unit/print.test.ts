@@ -13,7 +13,7 @@ const get = async (what: (typeof prints)[number], d: Doc = hillJob(), deed?: str
 
 test("the report has the clash, the calls behind it, every cause and who decided", async () => {
   const t = await get("report");
-  for (const s of ["Both deeds claim the same 0.31 acre", "Our call 4", "the neighbor's call 7", "an old oak", "S 12° 00' W instead of S 21° 00' W", "N 21° 00' E instead of N 12° 00' E", "possible cause", "Nobody has decided yet", "No person has confirmed it yet", "The deeds agree", "Lee Sample (made up)", "1 in 74", "It is not a survey", "Signature and seal"]) expect(t).toContain(s);
+  for (const s of ["Both deeds claim the same 0.31 acre", "Our call 4", "the neighbor's call 7", "an old oak", "S 12° 00' W instead of S 21° 00' W", "N 21° 00' E instead of N 12° 00' E", "possible cause", "Nobody has decided yet", "No person has confirmed it yet", "can't say that they agree", "nothing tests whether Sample Church lot closes", "Lee Sample (made up)", "1 in 74", "It is not a survey", "Signature and seal"]) expect(t).toContain(s);
   expect(t).not.toMatch(/the error is/i);
 });
 test("when nothing explains the clash, the report says so", async () => expect(await get("report", ferryJob())).toContain("No single misread figure in either deed"));

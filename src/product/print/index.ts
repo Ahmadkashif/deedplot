@@ -1,9 +1,9 @@
 /** The papers a person can take away: the conflict report, one deed on its own, the CAD drawing and the calls. */
 import { type PDFPage, rgb } from "pdf-lib";
 import { acres, feet, type P, sayBend } from "../../engine/index.ts";
-import { type Deed, type Doc, deedsOf, type Neighbor } from "../doc.ts";
+import { CHECKED, type Deed, type Doc, deedsOf, type Neighbor } from "../doc.ts";
 import { csv, dxf, layout } from "../export.ts";
-import { blame, callList, callsBehind, causesOf, closersOf, type Drawn, draw, ft, headline, keyOf, land, noCause, numberOf, type Pairing, ratio, sayCall, sayCause, stateOf } from "../look.ts";
+import { acresOf, blame, callList, callsBehind, causesOf, closersOf, closing, type Drawn, draw, ft, headline, keyOf, land, noCause, numberOf, type Pairing, ratio, sayCall, sayCause, stateOf, stillSays, thinWords } from "../look.ts";
 import { type Box, boxOf, type Scene, sceneOf } from "../scene.ts";
 import { checkWords, count, findings, limits, long, say } from "../words.ts";
 import { ink, line, Paper, soft } from "./paper.ts";
@@ -39,30 +39,32 @@ function cutTo(ring: P[], x0: number, y0: number, x1: number, y1: number): P[] {
 }
 const more = (x: number) => (Math.abs(x) < 0.0005 ? "the same" : `${Math.abs(x * 100).toFixed(1)}% ${x > 0 ? "more" : "less"}`);
 function figures(p: Paper, d: Deed, drawn: Drawn) {
-  const { plot, holes } = drawn;
+  const { plot, holes } = drawn, c = closing(d, drawn), held = acresOf(plot);
   p.row("Recorded at", d.source); p.row("Begins at", d.start || "not found in the words");
-  p.row("Drawn", plot.area === null ? `Not all the way round. Missing: ${holes.map((h) => `${h.lacks.join(" and ")} in call ${numberOf(d, h.call)}`).join("; ") || "too few calls"}` : `${acres(plot.area).toFixed(3)} acres (${Math.round(plot.area).toLocaleString("en-US")} square feet)${plot.gaps.length ? ", with a straight line where a call is missing" : ""}`);
-  p.row("The deed states", d.acres === null ? "no area" : `${d.acresSaid || `${d.acres} acres`}${plot.area ? ` (the drawing is ${more(acres(plot.area) / d.acres - 1)})` : ""}`);
-  p.row("Closure", plot.gaps.length ? plot.gaps.length === 1 && plot.gaps[0].feet !== null ? `Can't be checked: call ${numberOf(d, plot.gaps[0].call)} has no figures we can read. The hole is ${ft(plot.gaps[0].feet)}.` : `Can't be checked: ${count(plot.gaps.length, "call")} can't be drawn.` : plot.off ? (plot.off.ratio === null ? "Ends at the beginning" : `Ends ${ft(plot.off.feet)} from the beginning, ${ratio(plot.off.ratio)}`) : "Can't be checked");
+  p.row("Drawn", plot.area !== null && held === null ? `No acres, because call ${numberOf(d, plot.gaps[0].call)} is missing and that side is open` : plot.area === null ? `Not all the way round. Missing: ${holes.map((h) => `${h.lacks.join(" and ")} in call ${numberOf(d, h.call)}`).join("; ") || "too few calls"}` : `${acres(plot.area).toFixed(3)} acres (${Math.round(plot.area).toLocaleString("en-US")} square feet)`);
+  p.row("The deed states", d.acres === null ? "no area" : `${d.acresSaid || `${d.acres} acres`}${held !== null && plot.area ? ` (the drawing is ${more(acres(plot.area) / d.acres - 1)})` : ""}`);
+  p.row("Closure", plot.gaps.length ? plot.gaps.length === 1 && plot.gaps[0].feet !== null ? `Can't be checked: call ${numberOf(d, plot.gaps[0].call)} has no figures we can read. The hole is ${ft(plot.gaps[0].feet)}.` : `Can't be checked: ${count(plot.gaps.length, "call")} can't be drawn.` : plot.off ? (plot.untested ? `Not tested. ${c.more}` : c.title.includes(", if ") ? `${c.title}. ${plot.off.ratio === null ? "Ends at the beginning" : `Ends ${ft(plot.off.feet)} from the beginning`}` : plot.off.ratio === null ? "Ends at the beginning" : `Ends ${ft(plot.off.feet)} from the beginning, ${ratio(plot.off.ratio)}`) : "Can't be checked");
   if (plot.crosses) p.row("Look at", "The lines cross each other");
 }
 function calls(p: Paper, d: Deed) {
   p.table(["Call", "As read", "Feet", "To", "Along"], [34, 186, 50, 124], d.calls.map((c) => [String(numberOf(d, c.id)), `${sayCall(c)}${c.tie ? " (runs to the beginning, not part of the boundary)" : ""}`, c.distance.length ? feet(c.distance).toFixed(2) : c.curve?.chord.length ? feet(c.curve.chord).toFixed(2) : "", c.to, c.along]));
-  const changed = d.calls.filter((c) => c.edits.length), notes = d.calls.flatMap((c) => c.notes.map((n) => `Call ${numberOf(d, c.id)}: ${n}`));
-  if (changed.length) { p.write("Changed by a person", { bold: true, gap: 2 }); for (const c of changed) for (const e of c.edits) p.write(`Call ${numberOf(d, c.id)} was: ${e.was}. Changed by ${e.by}${e.on ? ` on ${long(e.on)}` : ""}.${e.why ? ` ${e.why}` : ""}`, { size: 9.5, gap: 3 }); }
-  for (const n of [...d.notes, ...notes]) p.write(n, { size: 9.5, color: soft, gap: 3 });
+  const checked = d.calls.flatMap((c) => c.edits.filter((e) => e.why === CHECKED).map((e) => `Call ${numberOf(d, c.id)} was checked by ${e.by}${e.on ? ` on ${long(e.on)}` : ""}. It was read right.`)), changed = d.calls.filter((c) => c.edits.some((e) => e.why !== CHECKED)), notes = d.calls.flatMap((c) => c.notes.map((n) => `Call ${numberOf(d, c.id)}: ${n}`));
+  if (changed.length) { p.write("Changed by a person", { bold: true, gap: 2 }); for (const c of changed) for (const e of c.edits) if (e.why !== CHECKED) p.write(`Call ${numberOf(d, c.id)} was: ${e.was}. Changed by ${e.by}${e.on ? ` on ${long(e.on)}` : ""}.${e.why ? ` ${e.why}` : ""}`, { size: 9.5, gap: 3 }); }
+  for (const n of [...checked, ...d.notes, ...notes]) p.write(n, { size: 9.5, color: soft, gap: 3 });
 }
 function pairPages(p: Paper, d: Doc, n: Neighbor, x: Pairing, scene: Scene) {
   p.head(`${d.ours.name} and ${n.name}`); p.write(headline(d, n, x), { bold: true, size: 11.5 });
-  const s = stateOf(x), k = x.clash; if (s === "hole" || s === "apart" || !k) return;
+  const s = stateOf(x), k = x.clash; if (x.unsure.length) { p.write(s === "part" ? "This is why:" : "This is not settled either:", { gap: 2 }); for (const w of x.unsure) p.write(w); } if (thinWords(x)) p.write(thinWords(x)); if (s === "hole" || s === "apart" || !k) return;
   p.row("Lined up at", `${x.A!.corners[x.fit!.a].says || "a corner"} (${d.ours.name}) with ${x.B!.corners[x.fit!.b].says || "a corner"} (${n.name})${x.fit!.turn ? `, the neighbor's bearings turned ${sayBend(x.fit!.turn)}` : ""}`);
   p.row("Lined up by", n.join ? `${n.join.by}${n.join.on ? `, ${long(n.join.on)}` : ""}` : "Suggested by the program. No person has confirmed it yet."); p.row("Tolerance", ft(x.tolerance));
   if (x.turned !== null) p.write(`Every shared line is turned by the same angle, ${sayBend(x.turned)}. The two deeds may count their bearings from a different north.`);
   const pieces = [...k.overlaps, ...k.gaps]; if (pieces.length) drawing(p, scene, boxOf(pieces.flatMap((q) => q.ring), 0.18), 230);
-  p.table(["Our call", "Neighbor's call", "Directions apart", "Lengths apart", "Claimed twice", "Left out"], [72, 82, 96, 76, 84], k.pairs.map((q) => [callList(callsBehind(d.ours, x.A!, q.a).numbers), callList(callsBehind(n, x.B!, q.b).numbers), sayBend(q.bend).replace(/^the same bearing$/, "none"), ft(Math.abs(q.longer)), q.overlap ? land(q.overlap) : "none", q.gap ? land(q.gap) : "none"]));
-  if (k.elsewhere > 1) p.write(`${land(k.elsewhere)} of the overlap lies away from the shared lines.`);
-  if (s === "agree") return decision(p, n);
+  // On the same side, the land is claimed twice as a whole and not line by line.
+  p.table(["Our call", "Neighbor's call", "Directions apart", "Lengths apart", ...(x.same ? [] : ["Claimed twice", "Left out"])], [72, 82, 96, 76, 84], k.pairs.map((q) => [callList(callsBehind(d.ours, x.A!, q.a).numbers), callList(callsBehind(n, x.B!, q.b).numbers), sayBend(q.bend).replace(/^the same bearing$/, "none"), ft(Math.abs(q.longer)), ...(x.same ? [] : [q.overlap ? land(q.overlap) : "none", q.gap ? land(q.gap) : "none"])]));
+  if (!x.same && k.elsewhere > 1) p.write(`${land(k.elsewhere)} of the overlap lies away from the shared lines.`);
+  if (s === "agree" || s === "part") return decision(p, n);
   const b = blame(d, n, x); p.write("Where it comes from", { bold: true, gap: 2 }); for (const q of b) p.write(q.text); if (!b.length) p.write("No single pair of calls differs by more than the tolerance. Small differences add up along the line.");
+  if (x.same) return decision(p, n, headline(d, n, x));
   const c = causesOf(d, n, x); p.write("Possible causes", { bold: true, gap: 2 });
   p.write(`We changed one figure, letter or unit at a time, ${c.tried.toLocaleString("en-US")} ways in all, and kept every change that makes the shared corners meet and the overlap and gap go away. ${c.found.length ? `${count(c.found.length, "change")} did. Each one is a possible cause, not a finding of error.` : noCause}`);
   for (const f of c.found) { const t = sayCause(d, n, f), done = n.checks[keyOf(f)]; p.tick(`${t.title}.`, `${t.how} ${t.closure}${done ? ` Checked by ${done.by}${done.on ? ` on ${long(done.on)}` : ""}: ${say(checkWords, done.result).replace("I looked: ", "")}.${done.note ? ` ${done.note}` : ""}` : " Not checked against the record yet."}`); }
@@ -71,14 +73,15 @@ function pairPages(p: Paper, d: Doc, n: Neighbor, x: Pairing, scene: Scene) {
 function decision(p: Paper, n: Neighbor, now?: string) {
   p.need(60); p.write("Decision", { bold: true, gap: 2 }); const f = n.finding;
   if (!f) return p.write(now ? "Nobody has decided yet." : "No decision recorded.");
-  p.write(`${say(findings, f.what)}. ${f.reason}`); p.write(`Decided by ${f.by}${f.on ? ` on ${long(f.on)}` : ""}.`, { color: soft }); if (now && f.at && f.at !== now) p.write(`The figures changed after this decision. It was made when the report said: ${f.at}`, { color: pink });
+  p.write(`${say(findings, f.what)}. ${f.reason}`); p.write(`Decided by ${f.by}${f.on ? ` on ${long(f.on)}` : ""}.`, { color: soft }); if (now && f.at && !stillSays(f.at, now)) p.write(`The figures changed after this decision. It was made when the report said: ${f.at}`, { color: pink });
 }
 async function report(d: Doc, today: string, office: string) {
-  const { tracts, pairs, ours } = layout(d), scene = sceneOf(tracts, pairs.map((x) => x.clash)), p = await Paper.start(`${d.name}. Made with DeedPlot for ${office}, ${long(today)}. Not a survey.`, { title: `Boundary report: ${d.name}` });
+  const { tracts, pairs, cross, ours } = layout(d), scene = sceneOf(tracts, pairs.map((x) => x.clash), cross), p = await Paper.start(`${d.name}. Made with DeedPlot for ${office}, ${long(today)}. Not a survey.`, { title: `Boundary report: ${d.name}` });
   p.title("Boundary report", `${d.name}${d.place && `, ${d.place}`}`);
   p.row("Prepared for", d.client); p.row("Job number", d.ref); p.row("Date", long(today)); p.row("Deeds read", deedsOf(d).map((x) => `${x.name}${x.source ? ` (${x.source})` : ""}`).join("; "));
   p.head("What the deeds show"); if (!d.neighbors.length) p.write(`${d.ours.name} on its own. No neighbor's deed has been added.`);
-  d.neighbors.forEach((n, i) => { p.write(`${d.ours.name} and ${n.name}`, { bold: true, gap: 1 }); p.write(headline(d, n, pairs[i])); });
+  d.neighbors.forEach((n, i) => { p.write(`${d.ours.name} and ${n.name}`, { bold: true, gap: 1 }); p.write(headline(d, n, pairs[i])); if (pairs[i].unsure.length) p.write(`${stateOf(pairs[i]) === "part" ? "Why" : "Not settled either"}: ${pairs[i].unsure.join(" ")}`, { size: 9.5 }); });
+  if (cross.length) { p.write("Between the neighbors", { bold: true, gap: 1 }); for (const c of cross) p.write(c.text); }
   drawing(p, scene, scene.box, 330); const left = d.neighbors.filter((_, i) => !scene.tracts[i + 1]).map((n) => n.name); if (left.length) p.write(`Not on this drawing, because it can't be placed yet: ${left.join(", ")}.`, { size: 9.5 });
   p.write(limits, { size: 9.5, color: soft });
   d.neighbors.forEach((n, i) => pairPages(p, d, n, pairs[i], sceneOf([tracts[0], tracts[i + 1]], [pairs[i].clash])));

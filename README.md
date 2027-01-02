@@ -44,10 +44,10 @@ or `docker compose up --build`. The home page opens three sample jobs with no ac
 | | DeedPlot | Simple way |
 |---|---:|---:|
 | Lined up right | 998 | 989 |
-| The planted mistake is on its list | 985 | 818 |
-| It is the only call on the list | 544 | **679** |
+| The planted mistake is on its list | 995 | 818 |
+| It is the only call on the list | 550 | **679** |
 
-With no mistake planted it raised a false alarm on 3 of 1,000. These pairs are made up. We found no real pair with a known answer to test on.
+With no mistake planted it raised a false alarm on 3 of 1,000. This is the second run on the same pairs, after a change to how deeds are compared (985 on the first), so it is no longer a fresh test. These pairs are made up. We found no real pair with a known answer to test on.
 
 **Reading real deeds.** Of 331 descriptions printed in American court opinions, scanned by machine and never seen before, it drew 99 all the way round and left the rest open. **In at least 18 of the 99 it read a line wrong without saying so.** Check every call against the deed.
 

@@ -1,6 +1,6 @@
 # What we measured
 
-Two tests: real deeds, to see how well DeedPlot reads, and made-up neighbors with a known mistake, to see how well it finds a clash. Run December 31, 2026.
+Two tests: real deeds, to see how well DeedPlot reads, and made-up neighbors with a known mistake, to see how well it finds a clash. Run December 31, 2026. The second test was run again on January 2, 2027, after changes to how two deeds are compared.
 
 ## 1. Reading real descriptions
 
@@ -25,16 +25,16 @@ The opinions are not in this folder, so this test can't be repeated from here. `
 
 ## 2. Finding the clash
 
-`npm run bench` makes 1,000 pairs of neighbors and changes one figure in a shared line of the neighbor's deed: one digit wrong, or two swapped. The change moves the line at least 8 feet and at most 35% of its length. The seeds start at 200001 and were never used while we built or tuned anything.
+`npm run bench` makes 1,000 pairs of neighbors and changes one figure in a shared line of the neighbor's deed: one digit wrong, or two swapped. The change moves the line at least 8 feet and at most 35% of its length. The seeds start at 200001 and were not used while we built or tuned the first version. On January 2, 2027 we changed the program to go on past a line that is clearly wrong, for reasons that came from other deeds, and ran the same 1,000 pairs again. The found causes went from 985 to 995.
 
 **The simple way** is what a careful person does by hand. To line up: match the pair of lines closest in length. To find the mistake: look only at the neighbor's deed, and ask which single figure would make it close.
 
 | 1,000 pairs, the neighbor uses our name for a corner 60% of the time | DeedPlot | Simple way |
 |---|---:|---:|
 | Lined up right, first suggestion | 998 | 989 |
-| Planted mistake is on the list of possible causes | 985 | 818 |
-| Planted mistake is first on the list | 955 | not ranked |
-| Its call is the only one on the list | 544 | **679** |
+| Planted mistake is on the list of possible causes | 995 | 818 |
+| Planted mistake is first on the list | 965 | not ranked |
+| Its call is the only one on the list | 550 | **679** |
 | Most calls on one list | 5 | 8 |
 | False alarm on 1,000 pairs with no mistake | 3 | not measured |
 
@@ -42,11 +42,11 @@ When the neighbor never uses our names:
 
 | 1,000 pairs, no shared names | DeedPlot | Simple way |
 |---|---:|---:|
-| Lined up right, first suggestion | 995 | 989 |
-| Planted mistake is on the list | 966 | 816 |
-| Planted mistake is first | 939 | not ranked |
-| Its call is the only one on the list | 492 | **668** |
-| Most calls on one list | 7 | 8 |
+| Lined up right, first suggestion | 998 | 989 |
+| Planted mistake is on the list | 989 | 816 |
+| Planted mistake is first | 962 | not ranked |
+| Its call is the only one on the list | 523 | **668** |
+| Most calls on one list | 5 | 8 |
 | False alarm on 1,000 pairs with no mistake | 3 | not measured |
 
 When the two tracts were surveyed at different times, with different norths and rounding, and no mistake planted:

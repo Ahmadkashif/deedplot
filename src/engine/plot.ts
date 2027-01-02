@@ -18,6 +18,8 @@ export type Plot = {
   off: { east: number; north: number; feet: number; ratio: number | null } | null;
   /** Calls with something missing, and the size and direction of the hole when there is only one. */
   gaps: { call: string; feet: number | null; az: number | null }[];
+  /** The last call, when it only says "to the beginning". We draw it straight back, so nothing tests the other calls. */
+  untested: string | null;
   perimeter: number;
   /** Square feet inside the ring, with straight joins where the deed gives no line. Null when there is no ring. */
   area: number | null;
@@ -60,7 +62,7 @@ export function areaOf(sides: Side[]) {
   const a = signed(sides.map((s) => s.from));
   return Math.abs(a + sides.reduce((t, s) => t + (s.arc ? (s.arc.side === "left" ? 1 : -1) * s.arc.radius ** 2 * (s.arc.delta - Math.sin(s.arc.delta)) / 2 : 0), 0));
 }
-function crossing(ring: P[]) {
+export function crossing(ring: P[]) {
   const o = (a: P, b: P, c: P) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]), n = ring.length;
   for (let i = 0; i < n; i++) for (let j = i + 2; j < n; j++) {
     if (i === 0 && j === n - 1) continue;
@@ -84,7 +86,7 @@ export function plot(calls: Call[]): Plot {
   let p: P = O;
   for (const i of tieAt.toReversed()) { const m = moves[i]; if (!m) break; const q = step(p, m.az, -m.feet); ties.unshift({ call: calls[i].id, from: q, to: p, arc: m.arc, open: false }); p = q; }
   const main = calls.map((c, i) => ({ c, m: moves[i] })).filter((x) => !x.c.tie), gaps = main.filter((x) => !x.m && x.c.kind !== "close"), perimeter = main.reduce((s, x) => s + (x.m ? x.m.arc?.length ?? x.m.feet : 0), 0);
-  const none: Plot = { sides: [], ties, off: null, gaps: gaps.map((x) => ({ call: x.c.id, feet: null, az: null })), perimeter, area: null, crosses: false };
+  const none: Plot = { sides: [], ties, off: null, gaps: gaps.map((x) => ({ call: x.c.id, feet: null, az: null })), perimeter, untested: main.find((x) => x.c.kind === "close" && !x.c.distance.length)?.c.id ?? null, area: null, crosses: false };
   const sides: Side[] = [];
   if (main.filter((x) => !x.m).length > 1) {
     // More than one hole: only the first stretch has a known place.

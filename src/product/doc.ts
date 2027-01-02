@@ -10,6 +10,10 @@ const Part = z.object({ n: num, unit: z.enum(Object.keys(units) as [Unit, ...Uni
 const Angle = z.object({ d: num, m: z.union([z.literal(""), num]), s: z.union([z.literal(""), num]) });
 const Bearing = z.union([z.object({ ns: z.enum(["N", "S"]), ew: z.enum(["E", "W"]), ...Angle.shape }), z.object({ due: z.enum(["N", "S", "E", "W"]) })]);
 const Parts = z.array(Part).max(6).default([]);
+/** What we write down when a person looked at a call that we marked and found our reading right. */
+export const CHECKED = "Checked against the deed. We read it right.";
+/** The most calls in one deed. */
+export const MOST = 300;
 export const DocCall = z.object({
   id, kind: z.enum(["line", "curve", "close"]), bearing: Bearing.nullable().default(null), distance: Parts,
   curve: z.object({ side: z.enum(["left", "right", ""]), radius: Parts, arc: Parts, delta: Angle.nullable(), chord: Parts, tangent: z.boolean() }).nullable().default(null),
@@ -22,7 +26,7 @@ const deed = {
   id, name: z.string().trim().min(1, "Give the tract a name").max(80),
   /** Book and page, or the instrument number. */
   source: words(160), file: z.string().max(64).nullable().default(null),
-  text: z.string().max(30_000).default(""), start: words(600), calls: z.array(DocCall).max(120).default([]),
+  text: z.string().max(30_000).default(""), start: words(600), calls: z.array(DocCall).max(MOST).default([]),
   acres: z.number().min(0).max(10_000_000).nullable().default(null), acresSaid: words(200), closes: z.boolean().default(false), notes: z.array(z.string().max(600)).max(12).default([]),
 };
 export const Deed = z.object(deed);
@@ -46,8 +50,9 @@ export type Doc = Omit<z.infer<typeof Doc>, "ours" | "neighbors"> & { ours: Deed
 
 /** Reads the words of a deed into a tract. */
 export function toDeed(id: string, name: string, text: string, more: Partial<Deed> = {}): Deed {
-  const r: Reading = readDeed(text);
-  return { id, name, source: "", file: null, ...more, text, start: r.start.slice(0, 600), calls: r.calls.slice(0, 120).map((c) => ({ ...c, words: c.words.slice(0, 4000), to: c.to.slice(0, 600), along: c.along.slice(0, 600), edits: [] })), acres: r.acres, acresSaid: r.acresSaid.slice(0, 200), closes: r.closes, notes: r.notes };
+  const r: Reading = readDeed(text), cut = r.calls.length > MOST;
+  if (cut) r.notes.unshift(`This deed has ${r.calls.length} calls. We only keep the first ${MOST}, so this is not the whole deed.`);
+  return { id, name, source: "", file: null, ...more, text, start: r.start.slice(0, 600), calls: r.calls.slice(0, MOST).map((c) => ({ ...c, words: c.words.slice(0, 4000), to: c.to.slice(0, 600), along: c.along.slice(0, 600), edits: [] })), acres: r.acres, acresSaid: r.acresSaid.slice(0, 200), closes: r.closes && !cut, notes: r.notes.slice(0, 12) };
 }
 export const toNeighbor = (d: Deed): Neighbor => ({ ...d, join: null, tolerance: null, finding: null, checks: {} });
 

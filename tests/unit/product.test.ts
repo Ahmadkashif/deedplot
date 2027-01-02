@@ -15,9 +15,10 @@ test("the sample clash: 0.31 acre, call 4 against call 7, two possible causes", 
   expect(headline(d, n, p)).toBe("Both deeds claim the same 0.31 acre.");
   expect(blame(d, n, p).map((b) => b.calls)).toEqual([{ ours: [4], theirs: [7] }]); expect(blame(d, n, p)[0].text).toContain('Both name "an old oak"');
   expect(c.found.map((x) => sayCause(d, n, x))).toEqual([expect.objectContaining({ title: "If the neighbor's call 7 said S 12° 00' W instead of S 21° 00' W", closure: expect.stringContaining("close better") }), expect.objectContaining({ title: "If our call 4 said N 21° 00' E instead of N 12° 00' E", closure: expect.stringContaining("close worse") })]);
-  // Making either change does make the two deeds agree.
-  for (const x of c.found) { const fix = <T extends { calls: Doc["ours"]["calls"] }>(D: T): T => ({ ...D, calls: withSlip(D.calls, x) as T["calls"] }), a = x.deed === "ours" ? { ...d, ours: fix(d.ours) } : d, b = x.deed === "ours" ? n : fix(n); expect(stateOf(lineUp(a, b)), keyOf(x)).toBe("agree"); }
-  expect(stateOf(lineUp(d, d.neighbors[1]))).toBe("agree");
+  // Making either change does make the shared line meet. The neighbor's deed only closes with its own change, so only then do the deeds agree.
+  for (const x of c.found) { const fix = <T extends { calls: Doc["ours"]["calls"] }>(D: T): T => ({ ...D, calls: withSlip(D.calls, x) as T["calls"] }), a = x.deed === "ours" ? { ...d, ours: fix(d.ours) } : d, b = x.deed === "ours" ? n : fix(n); expect(lineUp(a, b).clash!.agree).toBe(true); expect(stateOf(lineUp(a, b)), keyOf(x)).toBe(x.deed === "ours" ? "part" : "agree"); }
+  // The church deed ends with "with the road to the beginning", so nothing tests whether it closes.
+  const church = lineUp(d, d.neighbors[1]); expect([stateOf(church), church.clash!.agree, church.unsure]).toEqual(["part", true, [expect.stringContaining("nothing tests whether Sample Church lot closes")]]);
 });
 test("the ferry pair: both deeds close and nothing single explains it, and it says so", () => {
   const d = ferryJob(), n = d.neighbors[0], p = lineUp(d, n);

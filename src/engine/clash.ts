@@ -3,7 +3,7 @@ import { sayAngle, turnTo } from "./bearing.ts";
 import { type Fit, moved, type Pair, place, pairUp, type Pose, poseAt, type Ring } from "./join.ts";
 import { heading, len, type P, ringOf, trace } from "./plot.ts";
 import type { Call } from "./read.ts";
-import { between, both, type Piece, sumOf, within } from "./shapes.ts";
+import { between, both, type Piece, sumOf, widerThan, within } from "./shapes.ts";
 import { feet, units } from "./units.ts";
 
 export type PairClash = Pair & {
@@ -17,7 +17,7 @@ export type PairClash = Pair & {
   /** This pair itself disagrees, by more than the tolerance. The others are only carried along. */
   differs: boolean;
 };
-export type Clash = { pose: Pose; overlaps: Piece[]; gaps: Piece[]; /** Thinner than the tolerance. */ slivers: Piece[]; overlap: number; gap: number; pairs: PairClash[]; /** Overlap that doesn't lie along the shared lines. */ elsewhere: number; /** No overlap and no gap wider than the tolerance. */ clear: boolean; /** Most feet between the two versions of any shared corner. A line can stop short without making an overlap. */ apart: number; /** Clear, and every shared corner meets. */ agree: boolean };
+export type Clash = { pose: Pose; overlaps: Piece[]; gaps: Piece[]; /** Land claimed twice and left out in pieces that are thin, in square feet. They are not in `overlap` and `gap`. */ thin: { overlap: number; gap: number }; overlap: number; gap: number; pairs: PairClash[]; /** Overlap that doesn't lie along the shared lines. */ elsewhere: number; /** No overlap and no gap wider than the tolerance. */ clear: boolean; /** Most feet between the two versions of any shared corner. A line can stop short without making an overlap. */ apart: number; /** Clear, and every shared corner meets. */ agree: boolean };
 export const tolerances = [0.1, 0.25, 0.5, 1, 2, 5, 10] as const;
 /** How far off a line can be only because its figures are rounded: a whole pole hides 8 feet, a whole degree hides 9 feet in a thousand. */
 export function rounding(calls: Call[]): number {
@@ -41,7 +41,9 @@ export function clashOf(A: Ring, B: Ring, fit: Pick<Fit, "a" | "b" | "turn"> & {
   const once = (l: P[]) => l.filter((p, i) => !i || len(p, l[i - 1]) > 1e-6);
   const loop = [...once(pairs.flatMap((p) => chain(A, p.a))), ...once(pairs.flatMap((p) => chain(B, p.b, pose))).toReversed()];
   const all = both(ringA, ringB), open = loop.length > 3 ? between(loop, ringA, ringB) : [], wide = (p: Piece) => p.width > tolerance;
-  const overlaps = all.filter(wide), gaps = open.filter(wide);
+  // A wedge can be thin on average and still open wider than the tolerance at one end. Then that is the clash.
+  const plainly = all.some(wide) || open.some(wide), counts = (p: Piece) => (plainly ? wide(p) : widerThan(p, tolerance));
+  const overlaps = all.filter(counts), gaps = open.filter(counts), rest = (l: Piece[], kept: Piece[]) => sumOf(l.filter((p) => !kept.includes(p)));
   const list = pairs.map((p, i): PairClash => {
     const a0 = A.corners[p.from[0]].at, a1 = A.corners[p.to[0]].at, b0 = place(pose, B.corners[p.from[1]].at), b1 = place(pose, B.corners[p.to[1]].at);
     const drift = Math.hypot((a1[0] - a0[0]) - (b1[0] - b0[0]), (a1[1] - a0[1]) - (b1[1] - b0[1]));
@@ -49,6 +51,6 @@ export function clashOf(A: Ring, B: Ring, fit: Pick<Fit, "a" | "b" | "turn"> & {
   });
   const overlap = sumOf(overlaps), gap = sumOf(gaps);
   const clear = !overlaps.length && !gaps.length, apart = Math.max(0, ...list.flatMap((p) => [p.start, p.end]));
-  return { pose, overlaps, gaps, slivers: [...all, ...open].filter((p) => !wide(p)), overlap, gap, pairs: list, elsewhere: Math.max(0, overlap - list.reduce((s, p) => s + p.overlap, 0)), clear, apart, agree: clear && apart <= tolerance };
+  return { pose, overlaps, gaps, thin: { overlap: rest(all, overlaps), gap: rest(open, gaps) }, overlap, gap, pairs: list, elsewhere: Math.max(0, overlap - list.reduce((s, p) => s + p.overlap, 0)), clear, apart, agree: clear && list.length > 0 && apart <= tolerance };
 }
 export const sayBend = (d: number) => (Math.abs(d) < 1 / 7200 ? "the same bearing" : `${sayAngle(d)} ${d > 0 ? "clockwise" : "counterclockwise"}`);

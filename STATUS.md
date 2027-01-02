@@ -24,17 +24,22 @@ DeedPlot, first version. Checked December 31, 2026. Port 5240.
 
 On December 31, 2026, from a clean copy after `npm ci`:
 
-- 263 unit and API tests pass. 22 browser runs pass (11 journeys, laptop and 360 px phone). Both counts are from January 1, 2027.
+- 312 unit and API tests pass. 24 browser runs pass (12 journeys, laptop and 360 px phone). Both counts are from January 2, 2027.
 - Lighthouse on a phone profile: home page performance 100, 99 and 99; How it works 99; How we tested it 94; Pricing 97. Accessibility, best practices and search 100 on all.
 - Home page: 276 KB before pictures, 322 KB with them.
 - `docker compose up --build` starts, answers its health check, opens the sample and prints a report.
 - `npm audit`: no known problems.
 - The method: `docs/BENCHMARK.md`.
 
+## When it says that the deeds agree
+
+Since January 2, 2027 it says so only when both deeds close, every call was read and compared, and the two areas were laid over each other with no overlap or gap wider than the allowance. Otherwise it says that it found no clash on the lines it compared, that it can't say they agree, and why. Two neighbors are also laid over each other. A deed whose last call is only "to the beginning" is never said to close, because nothing tests it. `tests/unit/fixes.test.ts` has a test for each.
+
 ## Not done, and limits
 
 - **It can misread a line without saying so.** On real descriptions scanned by machine, at least 18 of the 99 it drew had one. We fixed the causes we found and have no fresh set to prove it. The product tells people to check every call.
 - **No real pair of conflicting deeds has been tried.** We found no public pair with a surveyor's answer. The pairs we measured are made up.
+- **Long deeds take a moment.** Lining up two deeds of 110 calls each took 2.4 seconds on a busy machine. Past 300 calls it stops reading and says so.
 - **Two mistakes at once** are not searched for. It says no single figure fits.
 - **Closure alone names a single call more often** than DeedPlot does, because DeedPlot also doubts our own deed.
 - **Scans.** Printed pages only. The browser test reads a clean picture made for it, and we have not measured poor scans.

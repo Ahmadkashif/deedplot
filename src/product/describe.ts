@@ -1,5 +1,5 @@
 /** Says in words what changed between two versions of a job. */
-import { type Deed, type Doc, type Neighbor, START } from "./doc.ts";
+import { CHECKED, type Deed, type Doc, type Neighbor, START } from "./doc.ts";
 import { numberOf, sayCall } from "./look.ts";
 import { findings, say } from "./words.ts";
 
@@ -27,6 +27,7 @@ function deed(o: Deed, n: Deed, out: string[]) {
     const p = o.calls.find((x) => x.id === c.id), at = `${n.name}, call ${numberOf(n, c.id)},`;
     if (!p) { out.push(`Added call ${numberOf(n, c.id)} to ${n.name}: ${sayCall(c)}`); continue; }
     const why = c.edits.length > p.edits.length && c.edits.at(-1)!.why ? `. Reason: ${c.edits.at(-1)!.why}` : "";
+    if (c.edits.length > p.edits.length && c.edits.at(-1)!.why === CHECKED) { out.push(`${at} was checked by ${c.edits.at(-1)!.by}. We read it right`); continue; }
     if (sayCall(p) !== sayCall(c)) out.push(`${at} changed from ${sayCall(p)} to ${sayCall(c)}${why}`);
     if (p.to !== c.to) out.push(`${at} the corner changed from ${text(p.to)} to ${text(c.to)}`);
     if (p.along !== c.along) out.push(`${at} the line it follows changed from ${text(p.along)} to ${text(c.along)}`);
